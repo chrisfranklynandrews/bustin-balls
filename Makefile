@@ -1,0 +1,156 @@
+# Ball Breaker build
+#
+#   make            - everything except running: lint, pc-test, z80-test, pc-sim, sms
+#   make test       - lint + core tests on PC (gcc) and on emulated Z80 (sdcc + ucsim_z80)
+#   make pc-sim     - build the headless simulator (build/pc/ballbreaker-sim.exe)
+#   make sms        - build the Master System ROM (build/sms/ballbreaker.sms)
+#   make run        - build the ROM and open it in Emulicious
+#   make clean
+#
+# Machine-specific settings (e.g. EMULICIOUS path) go in local.mk (git-ignored).
+
+-include local.mk
+
+# Native Windows gcc needs TMP; it can arrive empty (e.g. Git Bash -> MSYS2
+# make), and gcc then tries C:\Windows. Fall back to a folder under build/.
+ifeq ($(strip $(TMP)),)
+export TMP  := $(CURDIR)/build/tmp
+export TEMP := $(TMP)
+$(shell mkdir -p build/tmp)
+endif
+
+# ---- tools -------------------------------------------------------------
+CC_PC      ?= gcc
+SDCC       ?= sdcc
+UCSIM      ?= ucsim_z80
+EMULICIOUS ?= C:/Tools/Emulicious/Emulicious.exe
+
+DEVKITSMS  := third_party/devkitSMS
+SMSLIB_INC := $(DEVKITSMS)/SMSlib/src
+PEEP_RULES := $(DEVKITSMS)/SMSlib/src/peep-rules.txt
+CRT0_SMS   := $(DEVKITSMS)/crt0/crt0_sms.rel
+MAKESMS    := $(DEVKITSMS)/tools/makesms/Windows/makesms.exe
+
+# ---- sources -----------------------------------------------------------
+CORE_SRC   := $(wildcard src/core/*.c)
+TEST_SRC   := tests/test_main.c tests/testfw.c
+INC        := -Isrc/core -Itests
+
+BUILD      := build
+
+# ---- flags -------------------------------------------------------------
+PC_WARN    := -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion \
+              -Wdouble-promotion -Werror
+PC_CFLAGS  := -std=c11 -O2 -g $(PC_WARN) $(INC)
+# Core on PC: forbid floating point at the codegen level.
+PC_CORE_CFLAGS := $(PC_CFLAGS) -mgeneral-regs-only
+
+Z80_CFLAGS := -mz80 --std-c11 $(INC)
+SMS_CFLAGS := $(Z80_CFLAGS) -I$(SMSLIB_INC) --peep-file $(PEEP_RULES)
+
+.PHONY: all test lint pc-test z80-test pc-sim sms run clean
+all: test pc-sim sms
+
+test: lint pc-test z80-test
+
+# ---- lint: portability rules for src/core ------------------------------
+# Strips comments with the preprocessor, then rejects plain int/long/short,
+# floating point and heap allocation.
+lint:
+	@fail=0; for f in src/core/*.c src/core/*.h; do \
+	  hits=$$($(CC_PC) -fpreprocessed -dD -E -P "$$f" 2>/dev/null \
+	    | grep -nE '(^|[^A-Za-z0-9_])(int|long|short|float|double|malloc|calloc|realloc|free)([^A-Za-z0-9_]|$$)' ); \
+	  if [ -n "$$hits" ]; then echo "lint: $$f"; echo "$$hits"; fail=1; fi; \
+	done; \
+	if [ $$fail -ne 0 ]; then echo "lint: FAILED (see docs/design.md section 4)"; exit 1; fi; \
+	echo "lint: OK"
+
+# ---- PC ----------------------------------------------------------------
+PC_CORE_OBJ := $(CORE_SRC:src/core/%.c=$(BUILD)/pc/core/%.o)
+
+$(BUILD)/pc/core/%.o: src/core/%.c src/core/*.h
+	@mkdir -p $(@D)
+	$(CC_PC) $(PC_CORE_CFLAGS) -c $< -o $@
+
+$(BUILD)/pc/%.o: %.c src/core/*.h tests/*.h
+	@mkdir -p $(@D)
+	$(CC_PC) $(PC_CFLAGS) -c $< -o $@
+
+$(BUILD)/pc/test_core.exe: $(PC_CORE_OBJ) $(TEST_SRC:%.c=$(BUILD)/pc/%.o) $(BUILD)/pc/tests/support_pc.o
+	$(CC_PC) $^ -o $@
+
+$(BUILD)/pc/ballbreaker-sim.exe: $(PC_CORE_OBJ) $(BUILD)/pc/src/pc/sim_main.o
+	$(CC_PC) $^ -o $@
+
+pc-test: $(BUILD)/pc/test_core.exe
+	@echo "== core tests (PC/gcc)"
+	@$<
+
+pc-sim: $(BUILD)/pc/ballbreaker-sim.exe
+
+# ---- Z80 tests under ucsim ---------------------------------------------
+Z80T_OBJ := $(patsubst %.c,$(BUILD)/z80test/%.rel,$(CORE_SRC) $(TEST_SRC) tests/support_z80.c)
+
+$(BUILD)/z80test/%.rel: %.c src/core/*.h tests/*.h
+	@mkdir -p $(@D)
+	$(SDCC) $(Z80_CFLAGS) -c $< -o $@
+
+$(BUILD)/z80test/test_core.ihx: $(Z80T_OBJ)
+	$(SDCC) -mz80 $^ -o $@
+
+z80-test: $(BUILD)/z80test/test_core.ihx
+	@echo "== core tests (Z80/sdcc under ucsim)"
+	@$(UCSIM) -q -I 'if=outputs[0xff]' -G $< < /dev/null 2>&1 | tr -d '\r' \
+	  | grep -vE '^(uCsim|This is free software|under certain conditions)' > $(BUILD)/z80test/out.txt; \
+	  cat $(BUILD)/z80test/out.txt; \
+	  grep -q '^RESULT: OK' $(BUILD)/z80test/out.txt
+
+# ---- SMSlib, built from source with *our* SDCC -------------------------
+# The prebuilt SMSlib.lib in devkitSMS isn't tagged sdcccall(1), so linking it
+# with SDCC 4.5 objects warns and the linker exits non-zero. Building it here
+# keeps the calling convention consistent. Mirrors SMSlib/src/Makefile (SMS libs).
+SMSLIB_SRC := $(addprefix $(SMSLIB_INC)/, \
+  SMSlib.c SMSlib_autotext.c SMSlib_spriteClip.c SMSlib_paletteZero.c SMSlib_paletteAdv.c \
+  SMSlib_aPLib.c SMSlib_deprecated.c SMSlib_load1bppTiles.c SMSlib_load2bppTiles.c \
+  SMSlib_loadTileMapArea.c SMSlib_loadTileMapColumn.c SMSlib_paddle.c SMSlib_paletteAdd.c \
+  SMSlib_paletteSub.c SMSlib_STC0comp.c SMSlib_STC4comp.c SMSlib_PSGaiden.c SMSlib_spriteAdv.c \
+  SMSlib_sprite.c SMSlib_STMcomp.c SMSlib_textrenderer.c SMSlib_twosprites.c \
+  SMSlib_threesprites.c SMSlib_foursprites.c SMSlib_metasprite.c SMSlib_UNSAFE.c \
+  SMSlib_UNSAFE_SAT.c SMSlib_UNSAFE_memcpy.c SMSlib_UNSAFE_aPLib.c SMSlib_VRAMmemcpy_brief.c \
+  SMSlib_VRAMmemcpy.c SMSlib_VRAMmemset.c SMSlib_zx7.c SMSlib_zx7_VRAM.c SMSlib_string.c \
+  SMSlib_getTile.c SMSlib_readVRAM.c SMSlib_debug.c)
+SMSLIB_OBJ := $(SMSLIB_SRC:$(SMSLIB_INC)/%.c=$(BUILD)/smslib/%.rel)
+SMSLIB_LIB := $(BUILD)/smslib/SMSlib.lib
+
+SMSLIB_PEEP := --peep-file $(PEEP_RULES)
+# upstream compiles these without the peephole rules
+$(BUILD)/smslib/SMSlib_zx7.rel $(BUILD)/smslib/SMSlib_aPLib.rel $(BUILD)/smslib/SMSlib_paddle.rel: SMSLIB_PEEP :=
+
+$(BUILD)/smslib/%.rel: $(SMSLIB_INC)/%.c $(SMSLIB_INC)/SMSlib.h
+	@mkdir -p $(@D)
+	$(SDCC) -mz80 --max-allocs-per-node 100000 $(SMSLIB_PEEP) -c -o $@ $<
+
+$(SMSLIB_LIB): $(SMSLIB_OBJ)
+	rm -f $@
+	sdar r $@ $^
+
+# ---- SMS ROM -----------------------------------------------------------
+SMS_OBJ := $(patsubst %.c,$(BUILD)/sms/%.rel,$(CORE_SRC) src/sms/main.c)
+
+$(BUILD)/sms/%.rel: %.c src/core/*.h
+	@mkdir -p $(@D)
+	$(SDCC) $(SMS_CFLAGS) -c $< -o $@
+
+$(BUILD)/sms/ballbreaker.ihx: $(SMS_OBJ) $(SMSLIB_LIB)
+	$(SDCC) -mz80 --no-std-crt0 --data-loc 0xC000 -o $@ $(CRT0_SMS) $(SMS_OBJ) $(SMSLIB_LIB)
+
+$(BUILD)/sms/ballbreaker.sms: $(BUILD)/sms/ballbreaker.ihx
+	$(MAKESMS) $< $@
+
+sms: $(BUILD)/sms/ballbreaker.sms
+
+run: sms
+	"$(EMULICIOUS)" "$(abspath $(BUILD)/sms/ballbreaker.sms)" &
+
+clean:
+	rm -rf $(BUILD)

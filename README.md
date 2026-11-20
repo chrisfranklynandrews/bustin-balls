@@ -1,0 +1,55 @@
+# Ball Breaker
+
+An incremental (idle) brick-breaker for the **Sega Master System**, with an Amiga 1200 version planned for later. The game rules are portable C shared by every platform; each platform adds its own renderer and input on top.
+
+- Design: [docs/design.md](docs/design.md)
+- Roadmap: [docs/phases.md](docs/phases.md)
+
+## Toolchain (Windows)
+
+| Tool | Used for | Install |
+|---|---|---|
+| MSYS2 (`C:\msys64`) | `gcc`, `make`, `sh` | [msys2.org](https://www.msys2.org/), then in the UCRT64 shell: `pacman -S --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-gdb make` |
+| SDCC ≥ 4.2 (tested 4.5) | Z80 C compiler, `ucsim_z80` simulator | [sdcc.sourceforge.net](https://sdcc.sourceforge.net/) |
+| devkitSMS | SMSlib, crt0, `makesms` | git submodule at `third_party/devkitSMS` |
+| Emulicious | Emulator + debugger | [emulicious.net](https://emulicious.net/) (the download that includes Java) |
+
+PATH order matters:
+1. `C:\msys64\ucrt64\bin` must come **before** `C:\Program Files\SDCC\bin`. SDCC ships older `libgcc`/`libwinpthread` DLLs, and if gcc's `cc1.exe` finds those first it crashes without an error message.
+2. `C:\msys64\usr\bin` (make, sh) goes **at the end**, so Windows' own `find`/`sort` still take priority.
+
+```sh
+git clone --recursive <repo>      # or: git submodule update --init
+cp local.mk.example local.mk      # set the EMULICIOUS path
+make -j8                          # lint + tests (PC and Z80) + sim + ROM
+```
+
+## Build targets
+
+| Target | What it does |
+|---|---|
+| `make` | Everything except `run` |
+| `make test` | `lint` + `pc-test` + `z80-test` |
+| `make lint` | Portability rules for `src/core` (no plain `int`/`long`, no floats, no heap) |
+| `make pc-test` | Core tests built with gcc |
+| `make z80-test` | **The same tests** built with SDCC, run on an emulated Z80 (`ucsim_z80`) |
+| `make pc-sim` | Headless simulator: `build/pc/ballbreaker-sim.exe [seed] [steps]` |
+| `make sms` | ROM: `build/sms/ballbreaker.sms` |
+| `make run` | Build the ROM and open it in Emulicious |
+
+VS Code: `Ctrl+Shift+B` builds; tasks are in `.vscode/tasks.json`.
+
+## Layout
+
+```
+src/core/   shared game logic, portable C (PC, Z80, later 68k)
+src/pc/     PC front-ends (headless simulator)
+src/sms/    Master System front-end
+tests/      core tests; support_pc.c / support_z80.c adapt them to each platform
+docs/       design notes and roadmap
+third_party/devkitSMS   submodule (SMSlib is built from source into build/smslib)
+```
+
+## Determinism contract
+
+`tests/test_main.c` contains golden values (e.g. `core_checksum(1, 1000) == 0x3930`). They must pass on **both** gcc and the Z80. If a change makes the two builds disagree, that's a portability bug in the core, usually integer promotion or width.

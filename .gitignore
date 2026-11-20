@@ -1,0 +1,18 @@
+# build output
+/build/
+
+# machine-specific make settings
+/local.mk
+
+# emulator battery saves / debugger droppings
+*.sav
+*.srm
+*.sym
+*.noi
+
+# editors
+.vscode/*
+!.vscode/tasks.json
+!.vscode/extensions.json
+!.vscode/c_cpp_properties.json
+!.vscode/launch.json

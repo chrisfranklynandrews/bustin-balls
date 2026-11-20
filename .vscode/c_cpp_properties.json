@@ -1,0 +1,41 @@
+{
+    "configurations": [
+        {
+            "name": "SMS (SDCC)",
+            "includePath": [
+                "${workspaceFolder}/src/core",
+                "${workspaceFolder}/src/sms",
+                "${workspaceFolder}/third_party/devkitSMS/SMSlib/src",
+                "${workspaceFolder}/third_party/devkitSMS/PSGlib/src"
+            ],
+            "defines": [
+                "__SDCC=1",
+                "__SDCC_z80=1",
+                "__sfr=volatile unsigned char",
+                "__at(x)=",
+                "__naked=",
+                "__critical=",
+                "__interrupt(x)=",
+                "__banked=",
+                "__nonbanked=",
+                "__z88dk_fastcall=",
+                "__z88dk_callee=",
+                "__sdcccall(x)=",
+                "__preserves_regs(...)="
+            ],
+            "cStandard": "c11",
+            "intelliSenseMode": "gcc-x86"
+        },
+        {
+            "name": "PC (gcc)",
+            "includePath": [
+                "${workspaceFolder}/src/core",
+                "${workspaceFolder}/tests"
+            ],
+            "compilerPath": "C:/msys64/ucrt64/bin/gcc.exe",
+            "cStandard": "c11",
+            "intelliSenseMode": "windows-gcc-x64"
+        }
+    ],
+    "version": 4
+}

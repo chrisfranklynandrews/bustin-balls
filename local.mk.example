@@ -1,0 +1,4 @@
+# Copy to local.mk (git-ignored) and adjust for this machine.
+
+# Path to the Emulicious launcher (used by `make run`)
+EMULICIOUS = C:/Tools/Emulicious/Emulicious.exe

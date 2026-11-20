@@ -1,0 +1,193 @@
+# Ball Breaker — Design Notes
+
+Working title. A single-player incremental ("idle") brick-breaker for retro hardware, inspired by the genre of modern idle ball-breaker games but redesigned around 8/16-bit constraints.
+
+- **Primary target:** Sega Master System (PAL first, NTSC-safe). Runs in emulators; real hardware not required.
+- **Later target:** Amiga 1200 (AGA). No Amiga work until the game is proven on SMS.
+- **Dev target:** PC (Windows), for tests, simulation and balancing.
+
+Status labels used below: **Decided** (build on it), **Provisional** (default until playtesting says otherwise), **Open** (needs an answer), **Parked** (interesting, not in scope).
+
+---
+
+## 1. Core loop — Decided
+
+1. Balls bounce around automatically and damage bricks.
+2. Destroying bricks earns **run currency**.
+3. Spend run currency on: **buy another ball**, **upgrade a ball type's speed**, **upgrade a ball type's power**.
+4. Clear stages; bricks get tougher. Progress eventually slows to a crawl.
+   - **A stage is cleared when every brick is destroyed** — Decided. There's no separate idle advancement; leaving it running just means the balls keep working through stages.
+   - Risk to playtest: the classic breakout end-game, where balls take ages to find the last one or two bricks. Seeking balls help. If that's not enough, all balls could get a slight pull toward the remaining bricks once only a few are left.
+5. **Prestige**: reset the run, earn **prestige currency** based on progress.
+6. Spend prestige currency on permanent upgrades. Start again, stronger.
+
+Not in the game: online anything, competition, real money, ads, daily events.
+
+Every run starts with **one free Basic ball**.
+
+### Three currencies, two permanent shops — Decided
+| Currency | Earned by | Spent on | Survives prestige |
+|---|---|---|---|
+| Run currency | Destroying bricks (cash bricks give more) | Balls, speed/power upgrades | No |
+| Prestige currency | Prestiging | **Prestige shop:** global upgrades (multipliers, ball capacity, purchase quantities, unlocks) | Yes |
+| Diamonds | Destroying diamond bricks | **Diamond shop:** per-ball-type **stars**, i.e. the permanent `Multiplier` in the ball definition | Yes |
+
+Prestige answers "how strong is my run?"; diamonds answer "which ball types am I specialising in?". What exactly each shop sells and costs is still to be designed (Phase 5).
+
+### Upgrades apply to the ball *type* — Decided
+Upgrading Basic speed improves every Basic ball, including ones bought later. Buying balls vs. upgrading types are competing uses of currency. Rough priority players expect in the genre: **speed > quantity > power**.
+
+### Purchase quantity — Provisional
+×1 at start; ×10, ×20, MAX unlocked through prestige. Bulk price must equal the sum of individual prices (geometric series), never `price × k`.
+
+---
+
+## 2. Balls
+
+### Ball definition — Decided (data-driven)
+```
+BallType: Name, Ability, BaseSpeed, BasePower, BasePrice, PriceGrowth
+```
+Progression lives separately from the definition:
+- **Run upgrades** (speed level, power level per type) — reset on prestige.
+- **Multiplier** ("stars"/badges) — permanent, from prestige.
+
+`EffectivePower = BasePower × run power upgrades × permanent multipliers` (same shape for speed).
+
+### Starting types — Provisional
+| Type | Ability | Notes |
+|---|---|---|
+| Basic | None | Free first ball. Cheap. |
+| Heavy | High power, slower | |
+| Poison | **Weakens** the brick: later hits from *any* ball do more damage. The brick gets a green outline. | **Not** damage-over-time (DoT feels bad when screens clear fast). Just a flag/counter on the brick. |
+| Seeking | Steers toward bricks | Must be cheap on Z80: aim at a target cell that's recalculated rarely, not a nearest-brick search every frame. |
+
+### Ball count cap — Decided
+At most **256 owned balls in total** (probably fewer — the incremental curve should push players to prestige well before then). Counts fit in a byte or two per type.
+
+### Owned vs. simulated vs. visible — Decided (core architectural principle)
+**How many balls the player owns has nothing to do with how many the hardware moves or draws.**
+- **Owned:** a count per type. This is what the HUD shows.
+- **Simulated:** a fixed pool of real moving balls (size set per platform by measurement).
+- **Aggregate:** owned balls not in the pool add damage statistically (hits/sec × power, spread over bricks).
+- **Visible:** whatever the renderer can afford. Special/rare types get priority.
+
+The display **does not need to be real time**: skipping frames, updating balls in turns across frames, and flicker are all acceptable on SMS. (Amiga players will expect less flicker.)
+
+### Merging — Parked
+Started as an engine optimisation, not a game mechanic. The player-facing game has no merging. Revisit only if playtesting shows a fixed inventory would add interesting choices.
+
+---
+
+## 3. Bricks
+
+### Fixed grid — Decided
+Bricks occupy whole cells of a fixed logical grid. Each platform maps logical cells to pixels.
+
+### Size = colour = toughness = reward — Decided
+| Size | Shape | Toughness | Reward | Colour |
+|---|---|---|---|---|
+| 2×2 | Large square | Easy | Low | One fixed colour family (e.g. red) |
+| 2×1 | Rectangle | Medium | Medium | One fixed colour family (e.g. blue) |
+| 1×1 | Small square | Hard | High | One fixed colour family (e.g. white) |
+
+A given brick size is **always the same colour**, in every stage and every run. Size and colour both say how tough the brick is, so players can read a level at a glance with no HP numbers. Small bricks are also the hardest to hit, which fits with them paying the most. The exact colours depend on the SMS palette; they mustn't clash with the green (poison) and gold (cash) outlines.
+
+### Visual language — Provisional
+- **No HP numbers on bricks.**
+- **Fill:** the size's fixed colour; shade steps within that colour show damage. The white family uses cracks instead of shades.
+- **Outline = status / property:**
+  - **Green = poisoned** — Decided. Not a brick type set by the level designer: a *status* that appears when a poison ball hits a brick, showing it has been weakened.
+  - **Gold = cash brick**: pays extra run currency. Set by the level.
+  - **Both** = poisoned cash brick (split edges: sides one colour, top/bottom the other).
+- **Diamond:** diamond symbol inside the brick; destroying it gives **diamonds** (persistent currency, see §1).
+- Hit flash, cracks and breakup for feedback. Pre-render all states; at runtime we only choose which tile to show.
+
+> *The body tells you how hard it is to destroy; the border tells you what's happening to it or why you'd want to.*
+
+### Levels — Provisional
+Data-driven grids. Mix of abstract patterns (diamonds, spirals, checkerboards, corridors) and occasional recognisable silhouettes (car, ship, alien, skull), sometimes with gameplay meaning (e.g. a diamond core). Hand-made levels alongside procedural ones. A small level editor in `tools/` eventually.
+
+---
+
+## 4. Numbers — Decided in principle, format Open
+
+Idle games reach enormous numbers. On a Z80 even 32-bit maths is slow, so we need a compact **big-number format** used for currency, prices, brick HP and damage. Candidate: 16-bit mantissa + 8-bit exponent (base 2 internally, shown on the HUD as `1.23e45` or suffixes). To be designed and tested in Phase 1.
+
+Rules for the shared core:
+- Integer / fixed-point only. **No floating point.**
+- Only fixed-size types (`int16_t`, `uint8_t`, …). `int` is 16-bit under SDCC and 32-bit under GCC — never use plain `int` in the core.
+- Choose widths from real value ranges; avoid 32-bit maths in hot loops.
+- Deterministic: a seeded PRNG; the same seed gives the same result on PC and Z80.
+- Fixed-size arrays, no dynamic allocation.
+
+---
+
+## 5. Time & idling
+
+- **Simulation time is separate from display refresh.** Balls move in units per second, not per frame. PAL 50 Hz is the reference; the frame budget is designed to fit NTSC's **16.67 ms** from day one.
+- **No offline progress** — Decided. The SMS has no real-time clock, so it can't know how long it was switched off. Idling happens only while it's running. (The Amiga could do offline progress later, but it isn't a requirement.)
+
+---
+
+## 6. Saving — Decided
+
+Battery-backed cartridge SRAM (supported by emulators as `.srm`/`.sav`). Persistent progress is a core requirement.
+- Autosave periodically, on prestige and after big purchases.
+- Checksum; keep two save slots and use the newest valid one.
+- Save data: run state, ball counts and upgrades, prestige state, unlocks, lifetime stats. Expected to be a few hundred bytes.
+
+---
+
+## 7. Presentation (SMS)
+
+- 256×192 display, 32×24 tiles of 8×8. Palette of 64 colours, 16 for backgrounds + 16 for sprites. 64 sprites total, **8 per scanline**.
+- **HUD is always visible.** Bottom strip (256×160 or 256×144 playfield, easier for raster effects) vs. side strip (192×192 square playfield): **Open** — decide from mockups.
+- Gameplay HUD stays minimal; detailed management happens in the **pause menu** (the console's Pause button raises an NMI, so it must be handled carefully).
+- Controls (Provisional): D-pad selects ball type / menu item, Button 1 buy/upgrade, Button 2 context action, Pause opens the menu.
+- Balls: tiny greyscale spheres. The coloured highlight is optional, perhaps only for special types.
+
+### Ball rendering on SMS — Provisional
+| Layer | Technique |
+|---|---|
+| Primary | Hardware sprites, smooth motion, flicker allowed when over the limit |
+| Secondary | **Tile balls**: 4×4 balls drawn into background tiles. Each 8×8 tile has 4 quadrants → 16 occupancy masks → `tile = lut[mask]`. Only changed tiles are rewritten. Update rate can be lower (10–25 Hz). |
+| Aggregate | Not drawn individually; implied by hit flashes and brick damage |
+
+Parked tech demo: greyscale fading trails on the **tile (secondary) balls only**. Their positions snap to the grid, so a fading trail (bright → mid → dark → gone) gives the background swarm an illusion of smooth, directional movement. Sprite balls don't need it. VRAM cost (extra tile patterns for the trail shades × occupancy masks) has to be measured.
+
+---
+
+## 8. Architecture — Decided
+
+```
+src/core/   portable C: simulation, economy, prestige, big numbers. No platform headers.
+src/pc/     PC front-ends: headless simulator (later: SDL/raylib viewer)
+src/sms/    SMS front-end: VDP, sprites, tiles, input, sound, SRAM
+tests/      core unit tests, run on PC (gcc) AND on an emulated Z80 (SDCC + ucsim_z80)
+```
+Each platform has its own front-end on top of the same core. Core API shape (illustrative):
+```c
+void game_init(GameState *g, uint16_t seed);
+void game_update(GameState *g, uint8_t ticks);
+bool game_buy_ball(GameState *g, BallTypeId t, uint8_t qty);
+bool game_upgrade(GameState *g, BallTypeId t, UpgradeKind k);
+void game_prestige(GameState *g);
+```
+
+---
+
+## 9. Open questions (gathered)
+- Big-number format details.
+- Contents and prices of the prestige shop and the diamond shop.
+- Exact brick colours per size (from the SMS palette, distinct from green/gold outlines).
+- Bottom vs. side HUD.
+- Size of the simulated ball pool on SMS, and the visible budget (needs measurement).
+- Contents of the prestige upgrade tree; formula for prestige points.
+- Exact ball-type stats, prices and growth rates (to tune with the headless sim).
+- Last-brick problem: is extra end-of-stage help needed beyond Seeking balls?
+
+## 10. Parked
+- Player-facing merging.
+- Tile-ball direction trails tech demo.
+- Amiga 1200 port (core should compile with a 68k compiler; renderer built separately).
