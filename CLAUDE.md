@@ -13,7 +13,9 @@ Incremental brick-breaker for Sega Master System (later Amiga). Read `docs/desig
 - No floating point (PC build uses `-mgeneral-regs-only`), no heap, fixed-size arrays.
 - Cast narrow arithmetic back explicitly: `(uint16_t)(x << 7)`. gcc promotes to int first.
 - Deterministic: the seeded RNG in `rng.c`. Golden values in `tests/test_main.c` are the cross-platform contract. Add golden tests for new simulation code.
-- Prefer 8/16-bit maths in hot paths; 32-bit is expensive on Z80.
+- Prefer 8/16-bit maths in hot paths; 32-bit is expensive on Z80 (32-bit multiply ~4k T-states, divide ~8k; measured costs in design.md §4, re-measure with `make z80-bench`). No 32-bit division in core.
+- Big numbers (`bignum.h`) are for the economy only — never per hit or per ball. Format on change only, and cache the string.
+- Every new piece of simulation code gets a PC-vs-Z80 cross-check test (seeded run → checksum). One already caught an SDCC miscompile (`docs/sdcc-bugs/`). Avoid `uint32_t x <<= 8` on stack variables.
 - No platform headers in core. Platform code goes in `src/sms/` and `src/pc/`.
 
 ## SMS notes

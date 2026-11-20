@@ -33,6 +33,7 @@ make -j8                          # lint + tests (PC and Z80) + sim + ROM
 | `make lint` | Portability rules for `src/core` (no plain `int`/`long`, no floats, no heap) |
 | `make pc-test` | Core tests built with gcc |
 | `make z80-test` | **The same tests** built with SDCC, run on an emulated Z80 (`ucsim_z80`) |
+| `make z80-bench` | Z80 cycle counts for core operations (slow) |
 | `make pc-sim` | Headless simulator: `build/pc/ballbreaker-sim.exe [seed] [steps]` |
 | `make sms` | ROM: `build/sms/ballbreaker.sms` |
 | `make run` | Build the ROM and open it in Emulicious |

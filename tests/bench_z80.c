@@ -1,0 +1,74 @@
+/*
+ * Z80 micro-benchmarks, run under ucsim by tools/z80bench.sh.
+ * Built once per operation (-DOP=n) and per loop count (-DN=0 / -DN=100);
+ * the script divides the tick difference by N.
+ * Inputs are volatile so the compiler can't fold the work away.
+ */
+#include "bb_types.h"
+#include "bignum.h"
+#include "rng.h"
+
+__sfr __at 0xff sif;
+
+volatile uint32_t v_u32a = 123456789uL, v_u32b = 987654uL;
+volatile uint16_t v_u16a = 40000u, v_u16b = 1234u;
+volatile uint32_t sink32;
+volatile uint16_t sink16;
+
+int main(void)
+{
+    BigNum a, b, big, small, r;
+    Rng g;
+    char s[BN_FMT_LEN];
+    uint16_t i;
+
+    /* setup (included in both N=0 and N=100 runs, so it cancels out) */
+    bn_from_u32(&a, v_u32a);
+    bn_shl(&a, &a, 50u);                 /* ~1.4e23, normalised */
+    bn_from_u32(&b, v_u32b);
+    bn_shl(&b, &b, 60u);                 /* ~1.1e24, different exponent */
+    bn_pow10(&big, 75u);
+    bn_from_u32(&small, 123456uL);
+    rng_seed(&g, 1u);
+    (void)s;
+
+    for (i = 0; i < N; i++) {
+#if OP == 0
+        /* empty loop */
+#elif OP == 1
+        sink16 = rng_next(&g);
+#elif OP == 2
+        sink16 = (uint16_t)(v_u16a - v_u16b);
+#elif OP == 3
+        sink32 = v_u32a + v_u32b;
+#elif OP == 4
+        sink32 = v_u32a * v_u32b;
+#elif OP == 5
+        sink32 = (uint32_t)v_u16a * v_u16b;
+#elif OP == 6
+        bn_add(&r, &a, &a);
+#elif OP == 7
+        bn_add(&r, &a, &b);
+#elif OP == 8
+        bn_sub(&r, &b, &a);
+#elif OP == 9
+        sink16 = (uint16_t)bn_cmp(&a, &b);
+#elif OP == 10
+        bn_mul(&r, &a, &b);
+#elif OP == 11
+        bn_mul_u16(&r, &a, v_u16b);
+#elif OP == 12
+        bn_shl(&r, &small, 40u);
+#elif OP == 13
+        bn_pow10(&r, 250u);
+#elif OP == 14
+        bn_format(s, &big);
+#elif OP == 15
+        bn_format(s, &small);
+#else
+#error unknown OP
+#endif
+    }
+    sif = 's';
+    return 0;
+}

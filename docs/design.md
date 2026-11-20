@@ -110,11 +110,50 @@ Data-driven grids. Mix of abstract patterns (diamonds, spirals, checkerboards, c
 
 ---
 
-## 4. Numbers — Decided in principle, format Open
+## 4. Numbers — Decided
 
-Idle games reach enormous numbers. On a Z80 even 32-bit maths is slow, so we need a compact **big-number format** used for currency, prices, brick HP and damage. Candidate: 16-bit mantissa + 8-bit exponent (base 2 internally, shown on the HUD as `1.23e45` or suffixes). To be designed and tested in Phase 1.
+### Big-number format (`src/core/bignum.h`)
+`value = m × 2^e`, with `m` a `uint32_t` and `e` a `uint16_t` (6 bytes).
+- **Exact below 2³²** (about 4.29 billion): stored as a plain integer. The early game has no rounding at all.
+- Above that, 32 significant bits (about 9.6 decimal digits). Maximum about **4.3 × 10^19737**: effectively unlimited.
+- **Unsigned, saturating, always truncates.** Never wraps; subtracting below zero gives zero; the HUD never shows more than you actually have.
+- Display: plain integer below 1,000,000, otherwise `1.234e56` (4 truncated significant digits). Whether to use letter suffixes (K/M/B/aa…) instead is a UI decision for later; `bn_to_sci()` provides the digits either way.
+- Verified by a 200,000-case PC fuzz test against exact 128-bit arithmetic, and by a cross-check checksum over 2,400 random operations that the PC and Z80 builds must match exactly.
 
-Rules for the shared core:
+### Where big numbers are used (and where they are not)
+- **Economy only:** currency, prices, diamonds, prestige points, stage HP scaling, ball damage *stats*.
+- **Not per hit.** Each brick stores its HP as a **16-bit fraction of its stage's maximum HP**. Whenever the stage changes or an upgrade is bought, each ball type's damage is converted once into "HP fraction per hit". A hit is then a 16-bit subtraction (~140 T-states) instead of a bignum subtraction (~3,800). If a hit would be less than one unit, round it up to one unit (slightly generous to the player, and it guarantees progress). Built in Phase 2.
+
+### Measured costs on the Z80 (`make z80-bench`)
+ucsim ticks ≈ Z80 T-states. One NTSC frame is about **59,700 T** (3.58 MHz / 60). Numbers to be checked against the Emulicious profiler later.
+
+| Operation | T-states | % of NTSC frame |
+|---|---:|---:|
+| 16-bit subtract | 142 | 0.2% |
+| `rng_next` | 315 | 0.5% |
+| 32-bit add | 220 | 0.4% |
+| 16×16→32 multiply | 1,186 | 2.0% |
+| 32-bit multiply | 3,975 | 6.7% |
+| 32-bit divide (SDCC library) | ~8,000 | ~13% |
+| `bn_cmp` | 685 | 1.1% |
+| `bn_add` / `bn_sub` | ~3,800–4,400 | ~7% |
+| `bn_mul_u16` | 12,700 | 21% |
+| `bn_mul` | 17,700 | 30% |
+| `bn_format` (below 2³²) | ~18,700 | 31% |
+| `bn_format` (large) / `bn_pow10` | ~90,000–100,000 | 150–170% |
+
+### Rules that follow from the numbers
+1. **No bignum maths per hit or per ball.** See the HP-fraction design above.
+2. **Batch the economy.** Count bricks destroyed in small integers during the frame; fold rewards into bignum currency a few times per second, not per brick.
+3. **Format only on change, and cache the string.** The HUD redraws from cached strings, at most one bignum is formatted per frame, and formatting a very large number may take more than a frame, which is acceptable as long as it's spread out. Never format inside the simulation.
+4. **No 32-bit division in the core.** Use subtraction, shifts or tables.
+
+Optimisation backlog, only if profiling the real game says it's needed: hand-written Z80 multiply (likely 3–5× faster `bn_mul`), a larger powers-of-ten table, or splitting `bn_format` across frames.
+
+### SDCC compiler bug
+SDCC 4.5.24 #16497 miscompiles `x <<= 8` on a `uint32_t` stored on the stack: it drops a byte. A minimal reproduction is in `docs/sdcc-bugs/shl8_stack.c`. `bn_norm` avoids that construct. The PC-vs-Z80 cross-check test is what found it, so every new piece of core simulation code should get a cross-check test of its own.
+
+### Rules for the shared core
 - Integer / fixed-point only. **No floating point.**
 - Only fixed-size types (`int16_t`, `uint8_t`, …). `int` is 16-bit under SDCC and 32-bit under GCC — never use plain `int` in the core.
 - Choose widths from real value ranges; avoid 32-bit maths in hot loops.

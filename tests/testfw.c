@@ -55,6 +55,34 @@ void tf_check_eq16(uint16_t a, uint16_t b, const char *name, const char *file, u
     }
 }
 
+void tf_check_eq32(uint32_t a, uint32_t b, const char *name, const char *file, uint16_t line)
+{
+    tf_check(a == b, name, file, line);
+    if (a != b) {
+        tf_puts("     got 0x");
+        tf_put_hex16((uint16_t)(a >> 16));
+        tf_put_hex16((uint16_t)a);
+        tf_puts(", expected 0x");
+        tf_put_hex16((uint16_t)(b >> 16));
+        tf_put_hex16((uint16_t)b);
+        tf_puts("\n");
+    }
+}
+
+void tf_check_str(const char *a, const char *b, const char *name, const char *file, uint16_t line)
+{
+    const char *p = a, *q = b;
+    while (*p && *p == *q) { p++; q++; }
+    tf_check(*p == *q, name, file, line);
+    if (*p != *q) {
+        tf_puts("     got \"");
+        tf_puts(a);
+        tf_puts("\", expected \"");
+        tf_puts(b);
+        tf_puts("\"\n");
+    }
+}
+
 uint8_t tf_finish(void)
 {
     tf_puts(tf_failed ? "RESULT: FAILED " : "RESULT: OK ");

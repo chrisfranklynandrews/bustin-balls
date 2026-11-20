@@ -2,6 +2,7 @@
 #
 #   make            - everything except running: lint, pc-test, z80-test, pc-sim, sms
 #   make test       - lint + core tests on PC (gcc) and on emulated Z80 (sdcc + ucsim_z80)
+#   make z80-bench  - Z80 cycle counts of core operations (see docs/design.md section 4)
 #   make pc-sim     - build the headless simulator (build/pc/ballbreaker-sim.exe)
 #   make sms        - build the Master System ROM (build/sms/ballbreaker.sms)
 #   make run        - build the ROM and open it in Emulicious
@@ -33,7 +34,9 @@ MAKESMS    := $(DEVKITSMS)/tools/makesms/Windows/makesms.exe
 
 # ---- sources -----------------------------------------------------------
 CORE_SRC   := $(wildcard src/core/*.c)
-TEST_SRC   := tests/test_main.c tests/testfw.c
+TEST_SRC   := tests/test_main.c tests/testfw.c tests/test_core.c tests/test_bignum.c
+# PC-only tests (need 64/128-bit reference maths)
+PC_TEST_SRC := $(wildcard tests/pc/*.c)
 INC        := -Isrc/core -Itests
 
 BUILD      := build
@@ -41,14 +44,14 @@ BUILD      := build
 # ---- flags -------------------------------------------------------------
 PC_WARN    := -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion \
               -Wdouble-promotion -Werror
-PC_CFLAGS  := -std=c11 -O2 -g $(PC_WARN) $(INC)
+PC_CFLAGS  := -std=c11 -O2 -g $(PC_WARN) $(INC) -DBB_PC_TESTS
 # Core on PC: forbid floating point at the codegen level.
 PC_CORE_CFLAGS := $(PC_CFLAGS) -mgeneral-regs-only
 
 Z80_CFLAGS := -mz80 --std-c11 $(INC)
 SMS_CFLAGS := $(Z80_CFLAGS) -I$(SMSLIB_INC) --peep-file $(PEEP_RULES)
 
-.PHONY: all test lint pc-test z80-test pc-sim sms run clean
+.PHONY: all test lint pc-test z80-test z80-bench pc-sim sms run clean
 all: test pc-sim sms
 
 test: lint pc-test z80-test
@@ -76,7 +79,7 @@ $(BUILD)/pc/%.o: %.c src/core/*.h tests/*.h
 	@mkdir -p $(@D)
 	$(CC_PC) $(PC_CFLAGS) -c $< -o $@
 
-$(BUILD)/pc/test_core.exe: $(PC_CORE_OBJ) $(TEST_SRC:%.c=$(BUILD)/pc/%.o) $(BUILD)/pc/tests/support_pc.o
+$(BUILD)/pc/test_core.exe: $(PC_CORE_OBJ) $(TEST_SRC:%.c=$(BUILD)/pc/%.o) $(PC_TEST_SRC:%.c=$(BUILD)/pc/%.o) $(BUILD)/pc/tests/support_pc.o
 	$(CC_PC) $^ -o $@
 
 $(BUILD)/pc/ballbreaker-sim.exe: $(PC_CORE_OBJ) $(BUILD)/pc/src/pc/sim_main.o
@@ -104,6 +107,10 @@ z80-test: $(BUILD)/z80test/test_core.ihx
 	  | grep -vE '^(uCsim|This is free software|under certain conditions)' > $(BUILD)/z80test/out.txt; \
 	  cat $(BUILD)/z80test/out.txt; \
 	  grep -q '^RESULT: OK' $(BUILD)/z80test/out.txt
+
+# Cycle counts of core operations on the Z80 (slow: builds one binary per op)
+z80-bench:
+	@sh tools/z80bench.sh
 
 # ---- SMSlib, built from source with *our* SDCC -------------------------
 # The prebuilt SMSlib.lib in devkitSMS isn't tagged sdcccall(1), so linking it

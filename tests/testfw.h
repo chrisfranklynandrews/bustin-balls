@@ -21,4 +21,10 @@ uint8_t tf_finish(void);
 #define CHECK_EQ16(a, b) tf_check_eq16((uint16_t)(a), (uint16_t)(b), #a " == " #b, __FILE__, (uint16_t)__LINE__)
 void tf_check_eq16(uint16_t a, uint16_t b, const char *name, const char *file, uint16_t line);
 
+#define CHECK_EQ32(a, b) tf_check_eq32((uint32_t)(a), (uint32_t)(b), #a " == " #b, __FILE__, (uint16_t)__LINE__)
+void tf_check_eq32(uint32_t a, uint32_t b, const char *name, const char *file, uint16_t line);
+
+#define CHECK_STR(a, b) tf_check_str((a), (b), #a " == " #b, __FILE__, (uint16_t)__LINE__)
+void tf_check_str(const char *a, const char *b, const char *name, const char *file, uint16_t line);
+
 #endif

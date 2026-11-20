@@ -6,28 +6,31 @@ Each phase has an **exit check** — don't move on until it passes.
 
 ---
 
-## Phase 0 — Repo & toolchain
+## Phase 0 — Repo & toolchain ✅
 - MSYS2 GCC + make, SDCC, devkitSMS (submodule), Emulicious.
 - Makefile targets: `pc-test`, `pc-sim`, `sms`, `z80-test`, `run`.
 - A trivial shared core function called from all three builds.
 
-**Exit:** all targets build from a clean checkout; ROM boots in Emulicious; tests pass on gcc and on ucsim_z80.
+**Exit:** ✅ all targets build from a clean checkout; ✅ ROM boots in Emulicious and shows core checksum 0x3930, matching the PC build; ✅ tests pass on gcc and on ucsim_z80.
 
-## Phase 1 — Core foundations
-- Fixed-point type for positions/velocities.
-- **Big-number type**: add, multiply, compare, multiply by a scalar, format for the HUD. Fuzz-tested on PC against a reference.
-- Seeded PRNG.
-- Determinism harness: a run is reduced to a checksum; PC and Z80 checksums must match.
-- Cycle-count benchmarks under ucsim (cost of a big-number add/multiply, a ball step).
+## Phase 1 — Core foundations ✅
+- ✅ **Big-number type**: add, sub, multiply, compare, scalar multiply, ×2^k, 10^n, HUD formatting. 200k-case PC fuzz test against exact 128-bit maths.
+- ✅ Seeded PRNG.
+- ✅ Determinism harness: cross-check checksums (core RNG, 2,400 random bignum operations) that PC and Z80 must reproduce exactly. It has already caught an SDCC miscompile.
+- ✅ Cycle-count benchmarks under ucsim: `make z80-bench`; results in design.md §4.
+- Moved to Phase 2, where they're first needed: the fixed-point position type, and the cost of a ball step.
 
-**Exit:** big-number design settled; PC == Z80 checksums; we know roughly how many cycles our core operations cost.
+**Exit:** ✅ big-number design settled; ✅ PC == Z80 checksums; ✅ core operation costs known.
 
 ## Phase 2 — Ball & brick simulation
-- Logical brick grid with 1×1, 2×1, 2×2 bricks; HP and toughness.
+- Fixed-point positions/velocities in logical grid units (e.g. 8.8 per cell); each platform scales cells to pixels.
+- Logical brick grid with 1×1, 2×1, 2×2 bricks. **Brick HP as a 16-bit fraction of the stage's max HP**, with per-ball-type "HP per hit" recomputed on stage change or upgrade (design.md §4).
 - Ball movement, wall and brick collisions using grid lookup; damage; destruction.
 - Poison flag on bricks; cheap Seeking steering.
 - Headless `pc-sim`: run N balls for T seconds, report hits and DPS.
 - **SMS**: brick tilemap + a handful of sprite balls running the real core. Measure the frame budget in Emulicious's profiler.
+
+- Cross-check test for the simulation (a seeded run reduced to a checksum, PC == Z80), and a ball-step entry in `make z80-bench`.
 
 **Exit:** the same simulation runs on both; we know how many balls the SMS can step per frame.
 
