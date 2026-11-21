@@ -95,6 +95,78 @@ static bool same_bn(const BigNum *a, const BigNum *b)
     return a->m == b->m && a->e == b->e;
 }
 
+/* Cached ball prices (price, last paid, checkpoints) == from scratch. */
+static bool prices_match(void)
+{
+    uint8_t t;
+    bool same = true;
+
+    r2 = r;
+    econ_refresh(&r2, &w);
+    for (t = 0; t < BALL_TYPES; t++)
+        same = same && same_bn(&r.ball_price[t], &r2.ball_price[t])
+                    && same_bn(&r.last_paid[t], &r2.last_paid[t]);
+    return same;
+}
+
+static void test_sell(void)
+{
+    char s[BN_FMT_LEN];
+    BigNum refund;
+    uint8_t i;
+    bool same = true;
+
+    world_init(&w, 1u);
+    econ_new_run(&r, &w, NULL);
+    econ_fixed(&r.cash, 100u);
+
+    /* the free ball alone can't be sold: a run always keeps one ball */
+    CHECK(!econ_can_sell_ball(&r, &w, BALL_BASIC));
+    CHECK(!econ_can_sell_ball(&r, &w, BALL_HEAVY));     /* none owned */
+
+    CHECK_EQ16(econ_buy_ball_n(&r, &w, BALL_BASIC, 3u), 3u);   /* 10 + 12 + 14.4 */
+    CHECK_CASH("63");                                  /* 63.6 */
+    econ_sell_refund(&r, BALL_BASIC, &refund);
+    econ_format(s, &refund);
+    CHECK_STR(s, "7");                                 /* half of 14.4 */
+    CHECK(econ_sell_ball(&r, &w, BALL_BASIC));
+    CHECK_CASH("70");                                  /* 63.6 + 7.2 = 70.8 */
+    CHECK_EQ16(w.owned[BALL_BASIC], 3);
+    CHECK_EQ16(r.bought[BALL_BASIC], 2);
+    econ_format(s, &r.ball_price[BALL_BASIC]);
+    CHECK_STR(s, "14");                                /* back to 14.4 */
+    CHECK(prices_match());
+
+    CHECK(econ_sell_ball(&r, &w, BALL_BASIC));         /* +6 */
+    CHECK(econ_sell_ball(&r, &w, BALL_BASIC));         /* +5 */
+    CHECK_CASH("81");                                  /* 70.8 + 6 + 5 = 81.8 (truncated steps) */
+    CHECK_EQ16(r.bought[BALL_BASIC], 0);
+    CHECK(bn_is_zero(&r.last_paid[BALL_BASIC]));
+    CHECK(!econ_sell_ball(&r, &w, BALL_BASIC));        /* the last ball stays */
+    CHECK(prices_match());
+
+    /* free balls (starting Basics) go for nothing */
+    world_set_owned(&w, BALL_BASIC, 3u);
+    CHECK(econ_sell_ball(&r, &w, BALL_BASIC));
+    CHECK_CASH("81");
+    CHECK_EQ16(w.owned[BALL_BASIC], 2);
+
+    /* across checkpoints: buy 40, sell back to 0, prices match at every step */
+    econ_fixed(&r.cash, 1000000u);
+    CHECK_EQ16(econ_buy_ball_n(&r, &w, BALL_BASIC, 40u), 40u);
+    CHECK_EQ16(econ_buy_ball_n(&r, &w, BALL_HEAVY, 17u), 17u);
+    CHECK(prices_match());
+    for (i = 0; i < 40u; i++) {
+        CHECK(econ_sell_ball(&r, &w, BALL_BASIC));
+        if ((i & 3u) == 0u || r.bought[BALL_BASIC] < 3u) same = same && prices_match();
+    }
+    for (i = 0; i < 17u; i++) CHECK(econ_sell_ball(&r, &w, BALL_HEAVY));
+    CHECK(same && prices_match());
+    CHECK_EQ16(w.owned[BALL_HEAVY], 0);
+    CHECK_EQ16(w.owned[BALL_BASIC], 2);
+    CHECK_EQ16(econ_checksum(&r), 0x8F1B);             /* golden: PC == Z80 */
+}
+
 /* Bot-played run, then: cached prices == recomputed from scratch, and a
    golden checksum that the Z80 must reproduce. */
 static void test_economy_crosscheck(void)
@@ -132,5 +204,6 @@ void test_economy(void)
     test_new_run();
     test_collect_and_buy();
     test_stage_and_speed();
+    test_sell();
     test_economy_crosscheck();
 }

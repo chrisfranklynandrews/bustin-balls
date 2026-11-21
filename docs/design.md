@@ -66,6 +66,9 @@ Upgrading Basic speed improves every Basic ball, including ones bought later. Bu
 - **Parked idea (user): a badge system** (or similar) that rewards longer runs, e.g. badges for milestones within a single run. Would also counter the short-run optimum above.
 
 ### Economy mechanics — Decided (Phase 4, `src/core/economy.c`)
+- **Ball prices grow with every ball of that type bought — Decided (user, Phase 7 playtest).**
+- **Selling balls — Decided (user, Phase 7 playtest):** a BALL− action in the run shop sells one ball of the selected type, for when the cap is full and better types are affordable. It refunds **half of what the last ball of that type cost**, and that type's price steps back to that amount, so buying and selling always loses money. Free balls (the starting Basics) are sold after the bought ones and refund nothing. A run always keeps at least one ball. Rejected: a long press on Button 2 (it already cycles the bulk amount), and replacing the weakest ball automatically when buying at FULL (players have favourite balls).
+  - **How the price steps back:** prices are defined step by step, so stepping back needs the earlier price. The run caches the price after every 16th purchase (`price_ckpt`, about 400 bytes) and the price of the last ball bought (`last_paid`). A sale restores the price from `last_paid` and then rebuilds `last_paid` from the checkpoint below it in at most 15 multiplies (up to about 200k T, a hitch of 1–3 frames on a sale). Prices stay bit-identical to a from-scratch recompute, so no golden values changed. A test buys and sells across checkpoints and compares against a recompute at every step (PC == Z80).
 - **Step-by-step prices:** `price(n+1) = price(n) × growth`, truncated. Cached prices updated after each purchase are bit-identical to a from-scratch recompute (after loading a save, or on the other platform). A test checks this.
 - **Fixed point:** every economy big number carries 16 fraction bits. Without them, small values never grow (a reward of 1 × 1.12 truncates back to 1 every stage); that was a real bug that created a fake wall in the first bot run.
 - **Per hit:** big-number power is converted into 16-bit "HP fraction per hit" only on stage change or upgrade.
@@ -260,7 +263,7 @@ Costs we accept:
 
 **Built (Phase 7 placeholder art):** the panel shows CASH, STAGE, PP, DIA, BALLS owned/cap, one row per type (ball icon, short name, count, `--` while locked) and RUN, with a debug AUTO/MAN plus real-ball count on the last row. Font and icons are drawn with palette 1. The ball icon is the sprite tile drawn as a background tile, since background tiles can use tiles 256+. The profiler band now shows only in the playfield, which uses palette 0.
 - **Controls — Decided (Phase 7, user).** Pause is a button on the console, not the pad, so the frequent purchases stay on the pad:
-  - **Run shop in the side panel** (`src/sms/panel.c`): Up/Down picks a ball type (corner marks on its icon), Left/Right picks BALL / SPD / POW, Button 1 buys (hold to repeat), Button 2 cycles the bulk amount once it's unlocked. The panel shows the level and the price, greyed out when unaffordable, or LOCKED / FULL / MAX. Bulk buys go one purchase per frame, so a MAX buy never stalls the game.
+  - **Run shop in the side panel** (`src/sms/panel.c`): Up/Down picks a ball type (corner marks on its icon), Left/Right picks BALL+ / BALL− / SPD / POW, Button 1 buys or sells (hold to repeat), Button 2 cycles the bulk amount once it's unlocked. The panel shows the level and the price, greyed out when unaffordable, the refund for BALL− with a leading `+` (`+7.20K`), or LOCKED / FULL / MAX / NONE. Selling is always one ball at a time, whatever the bulk amount, so MAX can't sell a whole type by accident. Bulk buys go one purchase per frame, so a MAX buy never stalls the game.
   - **Pause menu** (`src/sms/menu.c`) over the playfield, with four pages chosen by Left/Right: PRESTIGE, UPGRADES (PP shop), DIAMONDS (unlocks and stars) and DEBUG (auto-buy, profiler, free balls). Up/Down picks an item, Button 1 buys, and prestiging needs a second press to confirm. Button 2 or Pause closes the menu.
   - **The game keeps running while the menu is open** (user decision: it's an idle game), with the balls hidden. The exception is between runs: after a prestige nothing runs until the menu closes and the next run starts.
   - The menu draws 3 rows per frame and formats at most one big number per frame, so opening it never stalls the game.
@@ -316,10 +319,7 @@ void game_prestige(GameState *g);
 ---
 
 ## 9. Open questions (gathered)
-- Big-number format details.
 - Contents and prices of the prestige shop and the diamond shop.
-- Exact brick colours per size (from the SMS palette, distinct from green/gold outlines).
-- Size of the simulated ball pool on SMS, and the visible budget (needs measurement).
 - Contents of the prestige upgrade tree; formula for prestige points.
 - Exact ball-type stats, prices and growth rates (to tune with the headless sim).
 - Last-brick problem: is extra end-of-stage help needed beyond Seeking balls? (Measured at about 17% of play time; see §1.)
@@ -329,5 +329,5 @@ void game_prestige(GameState *g);
 ## 10. Parked
 - Badge system rewarding longer runs (see §1 Prestige).
 - Player-facing merging.
-- Tile-ball direction trails tech demo.
+- Tile balls (grey background-tile balls for the owned balls that aren't real), and their direction-trails tech demo. Parked in Phase 7 (my recommendation, not yet confirmed by the user): revisit if the field feels empty at high ball counts. Palette room is reserved (§7 "Balls").
 - Amiga 1200 port (core should compile with a 68k compiler; renderer built separately).

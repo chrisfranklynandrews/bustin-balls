@@ -96,10 +96,11 @@ Not needed: the SMS build runs fast enough in Emulicious to play and judge the g
 - ✅ Ball sprites and panel icons redrawn with the 2×2 core.
 - ✅ Brick graphics: bevel + cracks tiles, outlines, diamond, hit flash on a new crack, break debris. Tile generation moved to bank 2 (`src/sms/tiles.c`); bank 0 now has 1.8KB free.
 - ✅ Sprite flicker: the sprite table starts at a different ball each frame, so more than 8 balls on a line flicker instead of one disappearing.
-- **Tile-ball experiment** (4×4 balls in 8×8 tiles, lookup table) — keep or drop depending on the result.
-- Input, shop interaction, pause menu (NMI-safe).
+- ➖ Tile-ball experiment: parked (design.md §10) until we know whether the field feels empty at high ball counts.
+- ✅ Input, shop interaction, pause menu (the NMI only sets a flag; the menu runs in the main loop).
+- ✅ Playtest decisions: ball prices keep growing per purchase; **BALL−** sells a ball for half of what the last one cost, and the price steps back (design.md §1). Tested on PC and Z80 across the price checkpoints.
 
-**Exit:** a playable SMS build with the full run loop.
+**Exit:** a playable SMS build with the full run loop. ✅ Played by the user in Emulicious with no cheats: fresh start, run shop (including BALL−), the wall, prestige and shopping between runs, diamond unlocks, a longer second run. One known gap: Seeking balls still don't help (design.md §2), so unlocking them is a poor buy until that's fixed.
 
 ## Phase 8 — Saving
 - SRAM via devkitSMS mapper, two save slots + checksums, autosave triggers.

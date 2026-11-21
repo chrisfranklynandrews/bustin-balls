@@ -133,12 +133,28 @@ static void calc_stage(Run *r)
     calc_paid(r);
 }
 
+/* Ball prices of type t from scratch: price, last_paid and checkpoints. */
+static void calc_ball_price(Run *r, uint8_t t)
+{
+    uint16_t n;
+    BigNum *p = &r->ball_price[t];
+
+    fixed(p, ball_price0[t]);
+    bn_zero(&r->last_paid[t]);
+    for (n = 0; ; n++) {
+        if ((n & ((1u << PRICE_CKPT_SHIFT) - 1u)) == 0u) r->price_ckpt[t][n >> PRICE_CKPT_SHIFT] = *p;
+        if (n == r->bought[t]) break;
+        r->last_paid[t] = *p;
+        bn_mul_q12(p, p, ball_growth[t]);
+    }
+}
+
 void econ_refresh(Run *r, World *w) BB_BANKED
 {
     uint8_t t, k;
 
     for (t = 0; t < BALL_TYPES; t++) {
-        grown(&r->ball_price[t], ball_price0[t], ball_growth[t], r->bought[t]);
+        calc_ball_price(r, t);
         for (k = 0; k < UPG_KINDS; k++)
             grown(&r->upg_price[t][k], upg_price0[k][t], upg_growth[k], r->level[t][k]);
         calc_power(r, t);
@@ -230,9 +246,48 @@ bool econ_buy_ball(Run *r, World *w, uint8_t type) BB_BANKED
 {
     if (!econ_can_buy_ball(r, w, type)) return false;
     bn_sub(&r->cash, &r->cash, &r->ball_price[type]);
+    r->last_paid[type] = r->ball_price[type];
     r->bought[type]++;
     bn_mul_q12(&r->ball_price[type], &r->ball_price[type], ball_growth[type]);
+    if ((r->bought[type] & ((1u << PRICE_CKPT_SHIFT) - 1u)) == 0u)
+        r->price_ckpt[type][r->bought[type] >> PRICE_CKPT_SHIFT] = r->ball_price[type];
     (void)world_add_ball(w, type);
+    return true;
+}
+
+bool econ_can_sell_ball(const Run *r, const World *w, uint8_t type) BB_BANKED
+{
+    (void)r;
+    return w->owned[type] > 0u && total_owned(w) > 1u;
+}
+
+void econ_sell_refund(const Run *r, uint8_t type, BigNum *out) BB_BANKED
+{
+    bn_shr(out, &r->last_paid[type], 1u);       /* zero when nothing was bought */
+}
+
+bool econ_sell_ball(Run *r, World *w, uint8_t type) BB_BANKED
+{
+    BigNum refund;
+    uint16_t n;
+
+    if (!econ_can_sell_ball(r, w, type)) return false;
+    if (r->bought[type] > 0u) {
+        econ_sell_refund(r, type, &refund);
+        bn_add(&r->cash, &r->cash, &refund);
+        r->ball_price[type] = r->last_paid[type];
+        n = --r->bought[type];
+        /* last_paid = price after n - 1 purchases, from the checkpoint below it */
+        if (n == 0u) {
+            bn_zero(&r->last_paid[type]);
+        } else {
+            n--;
+            r->last_paid[type] = r->price_ckpt[type][n >> PRICE_CKPT_SHIFT];
+            for (n &= (uint16_t)((1u << PRICE_CKPT_SHIFT) - 1u); n; n--)
+                bn_mul_q12(&r->last_paid[type], &r->last_paid[type], ball_growth[type]);
+        }
+    }
+    world_set_owned(w, type, (uint16_t)(w->owned[type] - 1u));
     return true;
 }
 

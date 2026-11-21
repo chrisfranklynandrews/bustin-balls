@@ -43,7 +43,7 @@ VS Code: `Ctrl+Shift+B` builds; tasks are in `.vscode/tasks.json`.
 Emulicious keys (defaults on this setup): **A** = Button 1, **S** = Button 2, arrow keys = D-pad.
 
 Current ROM controls:
-- **Run shop (side panel):** Up/Down picks a ball type, Left/Right picks BALL / SPD / POW, Button 1 buys (hold to repeat), Button 2 cycles the bulk amount (once unlocked).
+- **Run shop (side panel):** Up/Down picks a ball type, Left/Right picks BALL+ / BALL− / SPD / POW, Button 1 buys or sells (hold to repeat), Button 2 cycles the bulk amount (once unlocked).
 - **Pause:** opens or closes the menu. Left/Right changes page (PRESTIGE, UPGRADES, DIAMONDS, DEBUG), Up/Down picks an item, Button 1 buys or confirms, and Button 2 closes. The game keeps running underneath.
 - **DEBUG page:** auto-buy bot (not a game feature), CPU profiler band (blue = simulation, red = drawing; a band at the top of the screen means the work ran past vblank), and +10 free balls.
 

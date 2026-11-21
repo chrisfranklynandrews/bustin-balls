@@ -3,6 +3,8 @@
  *
  * Run currency ("cash") is earned by destroying bricks and spent on:
  *   - another ball of a type          (price grows per ball of that type)
+ *     Selling one back refunds half of what the last one cost, and the
+ *     price steps back to that amount (design.md section 1).
  *   - a speed upgrade for a type      (applies to every ball of that type)
  *   - a power upgrade for a type      (ditto)
  * Every run starts with one free Basic ball. Cash resets on prestige (Phase 5).
@@ -47,6 +49,11 @@ typedef struct {
 
 void econ_mods_default(RunMods *m) BB_BANKED;
 
+/* Ball prices are cached every PRICE_CKPT_STEP purchases, so selling can
+   step a price back without recomputing it from the first ball. */
+#define PRICE_CKPT_SHIFT 4u
+#define PRICE_CKPTS      ((OWNED_MAX >> PRICE_CKPT_SHIFT) + 1u)
+
 typedef struct {
     RunMods  mods;
     BigNum   cash;
@@ -56,6 +63,8 @@ typedef struct {
 
     /* Cached, derived from the above (econ_refresh recomputes them all). */
     BigNum   ball_price[BALL_TYPES];             /* price of the next ball */
+    BigNum   last_paid[BALL_TYPES];              /* price of the last ball bought (0 if none) */
+    BigNum   price_ckpt[BALL_TYPES][PRICE_CKPTS];/* ball price after 16k purchases */
     BigNum   upg_price[BALL_TYPES][UPG_KINDS];   /* price of the next level */
     BigNum   power[BALL_TYPES];                  /* damage per hit */
     BigNum   hp[BRICK_SIZES];                    /* full HP of a brick this stage */
@@ -78,6 +87,17 @@ void econ_next_stage(Run *r, World *w) BB_BANKED;
 
 bool econ_can_buy_ball(const Run *r, const World *w, uint8_t type) BB_BANKED;
 bool econ_buy_ball(Run *r, World *w, uint8_t type) BB_BANKED;
+/*
+ * Selling: needs a ball of that type and at least one other ball (a run
+ * never ends up with no balls). Bought balls go first: the refund is half of
+ * last_paid and the price steps back to it. A free ball (the starting
+ * Basics) refunds nothing. Selling costs up to 15 big-number multiplies to
+ * step last_paid back (about 200k T on Z80 at worst).
+ */
+bool econ_can_sell_ball(const Run *r, const World *w, uint8_t type) BB_BANKED;
+bool econ_sell_ball(Run *r, World *w, uint8_t type) BB_BANKED;
+/* What selling a ball of that type would refund now. */
+void econ_sell_refund(const Run *r, uint8_t type, BigNum *out) BB_BANKED;
 bool econ_upgrade_maxed(const Run *r, uint8_t type, uint8_t kind) BB_BANKED;
 bool econ_can_buy_upgrade(const Run *r, uint8_t type, uint8_t kind) BB_BANKED;
 bool econ_buy_upgrade(Run *r, World *w, uint8_t type, uint8_t kind) BB_BANKED;

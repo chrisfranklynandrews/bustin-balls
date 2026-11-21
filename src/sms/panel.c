@@ -9,9 +9,10 @@
  *   row  8 DIA       row  9 value
  *   row 11 BALLS     row 12 owned/cap
  *   rows 14-17 one per type: icon (corner marks = selected), name, count
- *   row 19 shop action: <BALL  > / <SPD 14> / <POW 37>
- *   row 20 its price (grey when unaffordable), or LOCKED / FULL / MAX
- *   row 21 bulk amount (once unlocked)
+ *   row 19 shop action: <BALL+ > / <BALL- > / <SPD 14> / <POW 37>
+ *   row 20 its price (grey when unaffordable), the refund for BALL- ("+7"),
+ *          or LOCKED / FULL / MAX / NONE
+ *   row 21 bulk amount (once unlocked); selling is always one at a time
  */
 #include "SMSlib.h"
 #include "panel.h"
@@ -26,13 +27,16 @@
 #define ROW_PRICE 20u
 #define ROW_BULK 21u
 
-enum { ACT_BALL = 0, ACT_SPD, ACT_POW, ACTS };
-enum { PS_PRICE = 0, PS_LOCKED, PS_FULL, PS_MAX };
+enum { ACT_BALL = 0, ACT_SELL, ACT_SPD, ACT_POW, ACTS };
+enum { PS_PRICE = 0, PS_LOCKED, PS_FULL, PS_MAX, PS_NONE, PS_REFUND };
+/* Upgrade kind of an SPD / POW action. */
+#define ACT_KIND(a) ((uint8_t)((a) - ACT_SPD))
 
 static const char * const type_name[BALL_TYPES] = { "BAS", "HVY", "PSN", "SEK" };
-static const char * const act_name[ACTS] = { "BALL", "SPD", "POW" };
+static const char * const act_name[ACTS] = { "BALL+", "BALL-", "SPD", "POW" };
 static const uint8_t bulk_qty[4] = { 1u, 10u, 20u, 255u };
 static const char * const bulk_name[4] = { "BUY x1", "BUY x10", "BUY x20", "BUY MAX" };
+static BigNum refund;               /* BALL-: what selling pays, as last drawn */
 
 static uint8_t sel_type, sel_act, bulk_sel;
 static uint8_t pending;             /* purchases left in a bulk buy, one per frame */
@@ -40,7 +44,7 @@ static uint8_t repeat;              /* Button 1 hold counter */
 static bool    shop_dirty = true;
 static uint8_t price_state;
 static bool    price_afford;        /* as last drawn */
-static char    price_str[BN_HUD_LEN];
+static char    price_str[BN_HUD_LEN + 1u];   /* room for a leading "+" */
 
 static void hud_bn(uint8_t y, const BigNum *v, BigNum *shown, bool force)
 {
@@ -91,7 +95,7 @@ void panel_update(bool force)
     /* the selected price may have become (un)affordable */
     if (price_state == PS_PRICE && !shop_dirty) {
         const BigNum *p = (sel_act == ACT_BALL) ? &run.ball_price[sel_type]
-                        : &run.upg_price[sel_type][sel_act - 1u];
+                        : &run.upg_price[sel_type][ACT_KIND(sel_act)];
         bool afford = bn_cmp(&run.cash, p) >= 0;
         if (afford != price_afford) {
             price_afford = afford;
@@ -105,7 +109,8 @@ void panel_shop_dirty(void)
     shop_dirty = true;
 }
 
-/* The selected item's price, or NULL with the reason in *state. */
+/* The selected item's price (or refund, *state PS_REFUND), or NULL with the
+   reason in *state. */
 static const BigNum *shop_price(uint8_t *state)
 {
     uint8_t kind;
@@ -116,14 +121,20 @@ static const BigNum *shop_price(uint8_t *state)
         if (game_owned_total() >= run.mods.ball_cap) { *state = PS_FULL; return NULL; }
         return &run.ball_price[sel_type];
     }
-    kind = (uint8_t)(sel_act - 1u);
+    if (sel_act == ACT_SELL) {
+        if (!econ_can_sell_ball(&run, &w, sel_type)) { *state = PS_NONE; return NULL; }
+        econ_sell_refund(&run, sel_type, &refund);
+        *state = PS_REFUND;
+        return &refund;
+    }
+    kind = ACT_KIND(sel_act);
     if (econ_upgrade_maxed(&run, sel_type, kind)) { *state = PS_MAX; return NULL; }
     return &run.upg_price[sel_type][kind];
 }
 
 static void draw_shop(void)
 {
-    static const char * const status[4] = { "", "LOCKED", "FULL", "MAX" };
+    static const char * const status[5] = { "", "LOCKED", "FULL", "MAX", "NONE" };
     char buf[PW + 1u];
     const BigNum *p;
     uint8_t t, i;
@@ -136,16 +147,21 @@ static void draw_shop(void)
     buf[0] = '<';
     buf[PW - 1u] = '>';
     for (i = 0; act_name[sel_act][i]; i++) buf[1u + i] = act_name[sel_act][i];
-    if (sel_act != ACT_BALL) {
+    if (sel_act >= ACT_SPD) {
         char lv[6];
-        uint8_t n = text_u16(lv, run.level[sel_type][sel_act - 1u]);
+        uint8_t n = text_u16(lv, run.level[sel_type][ACT_KIND(sel_act)]);
         for (i = 0; i < n; i++) buf[(PW - 1u) - n + i] = lv[i];
     }
     buf[PW] = '\0';
     text_at(PX, ROW_ACTION, buf, TEXT_NORMAL);
 
     p = shop_price(&price_state);
-    if (p) {
+    if (price_state == PS_REFUND) {
+        /* "+" in front so a refund can't be mistaken for a price */
+        price_str[0] = '+';
+        econ_format_hud(&price_str[1], p);
+        text_right(PX, ROW_PRICE, PW, price_str, TEXT_NORMAL);
+    } else if (p) {
         econ_format_hud(price_str, p);
         price_afford = bn_cmp(&run.cash, p) >= 0;
         text_right(PX, ROW_PRICE, PW, price_str, price_afford ? TEXT_NORMAL : TEXT_DIM);
@@ -154,7 +170,8 @@ static void draw_shop(void)
     }
 
     if (bulk_sel > run.mods.bulk) bulk_sel = run.mods.bulk;
-    if (run.mods.bulk) text_right(PX, ROW_BULK, PW, bulk_name[bulk_sel], TEXT_NORMAL);
+    if (sel_act == ACT_SELL) text_right(PX, ROW_BULK, PW, "SELL x1", TEXT_NORMAL);
+    else if (run.mods.bulk) text_right(PX, ROW_BULK, PW, bulk_name[bulk_sel], TEXT_NORMAL);
     else text_blank(PX, ROW_BULK, PW);
     shop_dirty = false;
 }
@@ -162,7 +179,8 @@ static void draw_shop(void)
 static bool buy_one(void)
 {
     if (sel_act == ACT_BALL) return econ_buy_ball(&run, &w, sel_type);
-    return econ_buy_upgrade(&run, &w, sel_type, (uint8_t)(sel_act - 1u));
+    if (sel_act == ACT_SELL) return econ_sell_ball(&run, &w, sel_type);
+    return econ_buy_upgrade(&run, &w, sel_type, ACT_KIND(sel_act));
 }
 
 void panel_input(uint16_t pressed, uint16_t held)
@@ -176,14 +194,15 @@ void panel_input(uint16_t pressed, uint16_t held)
         shop_dirty = true;
     }
 
-    /* Button 1 buys; held, it repeats after ~1/3 s, 6 times a second */
+    /* Button 1 buys; held, it repeats after ~1/3 s, 6 times a second.
+       Selling ignores the bulk amount, so MAX can't sell a whole type. */
     if (pressed & PORT_A_KEY_1) {
-        pending = bulk_qty[bulk_sel];
+        pending = (sel_act == ACT_SELL) ? 1u : bulk_qty[bulk_sel];
         repeat = 0;
     } else if (held & PORT_A_KEY_1) {
         if (++repeat >= 20u) {
             repeat = 10u;
-            if (!pending) pending = bulk_qty[bulk_sel];
+            if (!pending) pending = (sel_act == ACT_SELL) ? 1u : bulk_qty[bulk_sel];
         }
     }
 }
