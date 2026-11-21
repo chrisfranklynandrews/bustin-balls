@@ -150,7 +150,12 @@ A given brick size is **always the same colour**, in every stage and every run. 
   - **Gold = cash brick**: pays extra run currency. Set by the level.
   - **Both** = poisoned cash brick (split edges: sides one colour, top/bottom the other).
 - **Diamond:** diamond symbol inside the brick; destroying it gives **diamonds** (persistent currency, see §1).
-- Hit flash, cracks and breakup for feedback. Pre-render all states; at runtime we only choose which tile to show.
+- **Feedback — Built (Phase 7):** all states are pre-rendered at boot (`src/sms/tiles.c`, banked); at runtime we only choose which tile to show.
+  - **Hit flash:** the brick turns white for 3 frames when a new crack appears or it gets poisoned. The core queues a brick for redraw only when its look changes, so the flash marks progress rather than every hit. Flashing on every hit would leave whole rows white at 200+ balls, and would need the core to queue every hit.
+  - **Break debris:** a destroyed brick shows scattered pixels in its highlight and body colours, two frames of 4 frames each, then goes blank.
+  - Up to 12 bricks can be mid-effect at once; any more are drawn without the effect.
+  - **Diamond:** a small steel brick with a cyan gem and a white glint; it cracks and takes outlines like any brick.
+  - Tiles: 112 brick, 7 flash, 14 debris, 16 diamond (tiles 96–244).
 
 > *The body tells you how hard it is to destroy; the border tells you what's happening to it or why you'd want to.*
 

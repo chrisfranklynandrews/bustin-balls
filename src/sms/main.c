@@ -18,6 +18,7 @@
 #include "core.h"
 #include "levels.h"
 #include "gfx.h"
+#include "tiles.h"
 #include "autoplay.h"
 #include "game.h"
 #include "panel.h"
@@ -67,19 +68,83 @@ void game_redraw_field(void)
     w.field.redraw_all = true;
 }
 
-static void draw_brick(uint8_t idx)
+/* How a brick's cells are painted. */
+enum { PAINT_NORMAL, PAINT_FLASH, PAINT_DEBRIS0, PAINT_DEBRIS1 };
+
+static void paint_brick(const Brick *b, uint8_t mode)
 {
-    const Brick *b = &w.field.bricks[idx];
     uint8_t size = b->info & BI_SIZE_MASK;
     uint8_t bw = brick_w(size), bh = brick_h(size);
     uint8_t i, j;
+    uint16_t tile;
 
     for (j = 0; j < bh; j++) {
         for (i = 0; i < bw; i++) {
-            uint16_t tile = (b->info & BI_ALIVE) ? gfx_brick_tile(b, i, j) : TILE_BLANK;
+            if (mode == PAINT_FLASH) tile = gfx_flash_tile(b, i, j);
+            else if (mode == PAINT_DEBRIS0) tile = gfx_debris_tile(b, i, j, 0u);
+            else if (mode == PAINT_DEBRIS1) tile = gfx_debris_tile(b, i, j, 1u);
+            else tile = (b->info & BI_ALIVE) ? gfx_brick_tile(b, i, j) : TILE_BLANK;
             SMS_setTileatXY(b->x + i, b->y + j, tile);
         }
     }
+}
+
+/*
+ * Brick effects (design.md section 3): a live brick that changed (a new
+ * crack, or poisoned) flashes white for FLASH_FRAMES; a destroyed brick shows
+ * two debris frames of DEBRIS_LEN frames each, then goes blank. The core
+ * only queues a brick when its look changes, so flashes mark new cracks, not
+ * every hit. When the list is full, bricks are drawn without the effect.
+ */
+#define FX_MAX       12u
+#define FLASH_FRAMES 3u
+#define DEBRIS_LEN   4u
+static uint8_t fx_idx[FX_MAX], fx_time[FX_MAX];
+static uint8_t nfx;
+
+/* Starts (or restarts) the effect timer for brick idx; false if full. */
+static bool fx_start(uint8_t idx, uint8_t time)
+{
+    uint8_t k;
+
+    for (k = 0; k < nfx; k++)
+        if (fx_idx[k] == idx) break;
+    if (k == nfx) {
+        if (nfx == FX_MAX) return false;
+        nfx++;
+    }
+    fx_idx[k] = idx;
+    fx_time[k] = time;
+    return true;
+}
+
+static void fx_tick(void)
+{
+    uint8_t k = 0;
+
+    while (k < nfx) {
+        const Brick *b = &w.field.bricks[fx_idx[k]];
+        uint8_t t = --fx_time[k];
+        if (!(b->info & BI_ALIVE) && t == DEBRIS_LEN) paint_brick(b, PAINT_DEBRIS1);
+        if (t == 0u) {
+            paint_brick(b, PAINT_NORMAL);
+            nfx--;
+            fx_idx[k] = fx_idx[nfx];
+            fx_time[k] = fx_time[nfx];
+        } else {
+            k++;
+        }
+    }
+}
+
+static void draw_brick(uint8_t idx)
+{
+    const Brick *b = &w.field.bricks[idx];
+
+    if (b->info & BI_ALIVE)
+        paint_brick(b, fx_start(idx, FLASH_FRAMES) ? PAINT_FLASH : PAINT_NORMAL);
+    else
+        paint_brick(b, fx_start(idx, 2u * DEBRIS_LEN) ? PAINT_DEBRIS0 : PAINT_NORMAL);
 }
 
 /* One playfield row straight from the cell map. */
@@ -127,11 +192,13 @@ static void draw_dirty(void)
     if (w.field.redraw_all) {
         field_dirty_reset(&w.field);
         sweep_row = 0;
+        nfx = 0;                        /* the sweep draws every brick as it is */
     }
     if (sweep_row < GRID_H) {
         for (n = 0; n < SWEEP_ROWS && sweep_row < GRID_H; n++) draw_row(sweep_row++);
         return;
     }
+    fx_tick();
     while (n < DIRTY_PER_FRAME && field_take_dirty(&w.field, &idx)) {
         draw_brick(idx);
         n++;
@@ -182,7 +249,7 @@ void main(void)
     bool ticked, pause;
 
     SMS_VRAMmemsetW(0, 0x0000, 16384);
-    gfx_init();
+    tiles_init();
     world_init(&w, 1u);
     meta_init(&meta);
     meta_start_run(&meta, &run, &w);

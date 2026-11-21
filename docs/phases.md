@@ -94,7 +94,7 @@ Not needed: the SMS build runs fast enough in Emulicious to play and judge the g
 - ✅ **ROM banking** (design.md §7 "ROM layout"): SDCC `__banked` code. The economy, bignum, prestige, levels and autoplay are in bank 1, and the menu in bank 2. The simulation and per-frame code stay in bank 0, which has 1.3KB free. `BB_BANKED` marks banked functions (lint-checked), and `check-map.sh banked` guards every bank. ROM 48KB.
 - ✅ Art decided from mockups (design.md §3, §7): bricks in **bevel + cracks** (red / blue / steel, 13 colours); balls as grey spheres with a **2×2 type-colour core** (Basic white, Heavy magenta, Poison green, Seeking yellow).
 - ✅ Ball sprites and panel icons redrawn with the 2×2 core.
-- Brick graphics: bevel + cracks tiles, outlines, diamond, hit flash, break debris.
+- ✅ Brick graphics: bevel + cracks tiles, outlines, diamond, hit flash on a new crack, break debris. Tile generation moved to bank 2 (`src/sms/tiles.c`); bank 0 now has 1.8KB free.
 - Ball flicker/multiplexing strategy.
 - **Tile-ball experiment** (4×4 balls in 8×8 tiles, lookup table) — keep or drop depending on the result.
 - Input, shop interaction, pause menu (NMI-safe).
