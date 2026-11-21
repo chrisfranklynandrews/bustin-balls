@@ -49,6 +49,28 @@ static void test_field_hits(void)
     CHECK_EQ16(f->kills[BRICK_LARGE], 0);           /* collected = reset */
 }
 
+/* Regression: an overflowing dirty queue must not leave bricks flagged forever
+   (seen on SMS as destroyed bricks staying on screen at 256 balls). */
+static void test_dirty_overflow(void)
+{
+    Field *f = &w.field;
+    uint8_t x, idx, n = 0;
+
+    field_clear(f);
+    for (x = 0; x < 20u; x++) (void)field_add_brick(f, x, 0, BRICK_SMALL, 0);
+    for (x = 0; x < 20u; x++) (void)field_add_brick(f, x, 1, BRICK_SMALL, 0);
+    CHECK(f->redraw_all);                    /* 40 bricks > DIRTY_MAX */
+    field_dirty_reset(f);
+    CHECK(!f->redraw_all);
+    CHECK(!field_take_dirty(f, &idx));
+
+    /* every brick can be queued again after the reset */
+    for (x = 0; x < 20u; x++) (void)field_hit(f, x, HP_FULL);
+    while (field_take_dirty(f, &idx)) n++;
+    CHECK_EQ16(n, 20);
+    CHECK(!f->redraw_all);
+}
+
 static void test_hp_units(void)
 {
     BigNum dmg, hp;
@@ -68,7 +90,7 @@ static void test_hp_units(void)
 static Ball *one_ball(int16_t x, int16_t y, int16_t vx, int16_t vy, uint8_t type)
 {
     Ball *b;
-    w.nballs = 0;
+    world_clear_balls(&w);
     (void)world_add_ball(&w, type);
     b = &w.balls[0];
     b->x = x; b->y = y; b->vx = vx; b->vy = vy;
@@ -138,17 +160,93 @@ static void test_sim_crosscheck(void)
         world_step(&w);
         if (w.field.alive == 0u) {
             level_load_test(&w.field, (uint8_t)(++stages));
+            world_new_stage(&w);
         }
     }
-    CHECK_EQ16(world_checksum(&w), 0xE4DE);
-    CHECK_EQ32(w.hits, 262u);
+    CHECK_EQ16(world_checksum(&w), 0x2908);
+    CHECK_EQ32(w.hits, 345u);
     CHECK_EQ16(stages, 0);
+}
+
+static uint8_t pool_count(uint8_t type)
+{
+    uint8_t i, n = 0;
+    for (i = 0; i < w.nballs; i++) if (w.balls[i].type == type) n++;
+    return n;
+}
+
+static void test_pool_allocation(void)
+{
+    uint8_t i;
+
+    world_init(&w, 3u);
+
+    /* under the cap: everything is real */
+    for (i = 0; i < 10u; i++) (void)world_add_ball(&w, BALL_BASIC);
+    CHECK_EQ16(w.nballs, 10);
+    CHECK_EQ16(w.agg_mult[BALL_BASIC], 0);
+
+    /* 100 basic: pool full (12), each real ball stands for 100/12 balls */
+    world_set_owned(&w, BALL_BASIC, 100u);
+    CHECK_EQ16(w.nballs, 12);
+    CHECK_EQ16(w.sim[BALL_BASIC], 12);
+    CHECK_EQ16(w.agg_mult[BALL_BASIC], (88u * AGG_GAIN) / 12u);  /* 88 hidden / 12 real, x gain */
+
+    /* every owned type gets at least one real ball; the rest by largest remainder:
+       100/3/1 over 12 slots -> 10/1/1 */
+    world_set_owned(&w, BALL_HEAVY, 3u);
+    world_set_owned(&w, BALL_POISON, 1u);
+    CHECK_EQ16(w.sim[BALL_BASIC], 10);
+    CHECK_EQ16(w.sim[BALL_HEAVY], 1);
+    CHECK_EQ16(w.sim[BALL_POISON], 1);
+    CHECK_EQ16(pool_count(BALL_BASIC), 10);
+    CHECK_EQ16(pool_count(BALL_HEAVY), 1);
+    CHECK_EQ16(pool_count(BALL_POISON), 1);
+    CHECK_EQ16(w.agg_mult[BALL_HEAVY], 2u * AGG_GAIN);         /* 2 hidden / 1 real, x gain */
+    CHECK_EQ16(w.agg_mult[BALL_POISON], 0);
+
+    /* owning fewer again removes real balls */
+    world_set_owned(&w, BALL_BASIC, 2u);
+    CHECK_EQ16(w.nballs, 6);
+    CHECK_EQ16(pool_count(BALL_BASIC), 2);
+
+    /* total owned is capped */
+    world_set_owned(&w, BALL_SEEKING, 1000u);
+    CHECK_EQ16(w.owned[BALL_SEEKING], OWNED_MAX - 6u);
+    CHECK(!world_add_ball(&w, BALL_BASIC));
+}
+
+/* Seeded run with hidden balls: 100 owned over the real-ball pool. */
+static void test_aggregate_crosscheck(void)
+{
+    uint16_t i;
+    uint8_t t, s, stages = 0;
+    static const uint16_t dmg_basic[BRICK_SIZES] = { 16384u, 8192u, 4096u };
+    static const uint16_t owned[BALL_TYPES] = { 60u, 20u, 10u, 10u };
+
+    world_init(&w, 42u);
+    level_load_test(&w.field, 0);
+    for (t = 0; t < BALL_TYPES; t++) {
+        for (s = 0; s < BRICK_SIZES; s++) world_set_damage(&w, t, s, dmg_basic[s]);
+        world_set_owned(&w, t, owned[t]);
+    }
+    for (i = 0; i < 1000u; i++) {
+        world_step(&w);
+        if (w.field.alive == 0u) { level_load_test(&w.field, (uint8_t)(++stages)); world_new_stage(&w); }
+    }
+    CHECK_EQ16(world_checksum(&w), 0x63C0);
+    CHECK_EQ32(w.hits, 84u);
+    CHECK_EQ32(w.agg_hits, 1010u);
+    CHECK_EQ16(stages, 1);
 }
 
 void test_sim(void)
 {
+    test_pool_allocation();
+    test_aggregate_crosscheck();
     test_field_layout();
     test_field_hits();
+    test_dirty_overflow();
     test_hp_units();
     test_ball_walls();
     test_ball_brick();

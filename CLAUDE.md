@@ -21,4 +21,5 @@ Incremental brick-breaker for Sega Master System (later Amiga). Read `docs/desig
 
 ## SMS notes
 - SMSlib is compiled from the submodule's source into `build/smslib` (the prebuilt .lib's calling convention doesn't match SDCC 4.5). Don't modify files inside `third_party/devkitSMS`.
-- Frame budget target is NTSC 16.67 ms even though PAL is the reference.
+- NTSC is the reference platform: frame budget 16.67 ms (about 59,700 T). Real-ball pool is 12 (`MAX_BALLS`).
+- No hand-written Z80 assembly until the game design settles (user decision).

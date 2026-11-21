@@ -32,12 +32,27 @@ static void set_velocity(World *w, Ball *b, bool neg_x, bool neg_y)
     b->vy = neg_y ? (int16_t)-vy : vy;
 }
 
+void world_clear_balls(World *w)
+{
+    uint8_t t;
+
+    w->nballs = 0;
+    for (t = 0; t < BALL_TYPES; t++) {
+        w->owned[t] = 0;
+        w->sim[t] = 0;
+        w->agg_mult[t] = 0;
+        w->agg_credit[t] = 0;
+        w->agg_brick[t] = BRICK_NONE;
+    }
+}
+
 void world_init(World *w, uint16_t seed)
 {
     uint8_t t, s;
 
     field_clear(&w->field);
-    w->nballs = 0;
+    world_clear_balls(w);
+    w->pool_cap = MAX_BALLS;
     rng_seed(&w->rng, seed);
     for (t = 0; t < BALL_TYPES; t++) {
         w->speed[t] = ball_base_speed[t];
@@ -45,22 +60,158 @@ void world_init(World *w, uint16_t seed)
     }
     w->tick = 0;
     w->hits = 0;
+    w->agg_hits = 0;
+    w->agg_missed = 0;
+}
+
+/*
+ * Appends one real ball of `type` to the pool (caller checks capacity).
+ * Spawns at a random x along the bottom row, heading up: balls bought
+ * together (x10, x20) must not travel as one clump.
+ */
+static void pool_add(World *w, uint8_t type)
+{
+    Ball *b = &w->balls[w->nballs++];
+    uint16_t r = rng_next(&w->rng);
+    uint16_t rx = rng_next(&w->rng);
+
+    b->type = type;
+    b->ang = (uint8_t)(r & (BALL_ANGLES - 1u));
+    b->x = (int16_t)(BALL_R + (int16_t)(rx % (uint16_t)(FIELD_W_UNITS - 2 * BALL_R)));
+    b->y = (int16_t)(FIELD_H_UNITS - CELL_UNITS / 2);
+    set_velocity(w, b, (r & 0x100u) != 0u, true);   /* always upward */
+}
+
+/* True if any corner of the ball's 2R x 2R box is inside a brick. */
+static bool overlaps_brick(const World *w, const Ball *b)
+{
+    const Field *f = &w->field;
+    uint8_t x0 = (uint8_t)((uint16_t)(b->x - BALL_R) >> 8);
+    uint8_t x1 = (uint8_t)((uint16_t)(b->x + BALL_R - 1) >> 8);
+    uint8_t y0 = (uint8_t)((uint16_t)(b->y - BALL_R) >> 8);
+    uint8_t y1 = (uint8_t)((uint16_t)(b->y + BALL_R - 1) >> 8);
+
+    return f->cells[y0][x0] != BRICK_NONE || f->cells[y0][x1] != BRICK_NONE
+        || f->cells[y1][x0] != BRICK_NONE || f->cells[y1][x1] != BRICK_NONE;
+}
+
+void world_new_stage(World *w)
+{
+    uint8_t i;
+
+    for (i = 0; i < BALL_TYPES; i++) w->agg_brick[i] = BRICK_NONE;  /* indices are reused */
+    for (i = 0; i < w->nballs; i++) {
+        Ball *b = &w->balls[i];
+        if (overlaps_brick(w, b)) {
+            b->x = (int16_t)(BALL_R + (int16_t)(rng_next(&w->rng) % (uint16_t)(FIELD_W_UNITS - 2 * BALL_R)));
+            b->y = (int16_t)(FIELD_H_UNITS - CELL_UNITS / 2);
+            if (b->vy > 0) b->vy = (int16_t)-b->vy;   /* head up, away from the floor */
+        }
+    }
+}
+
+/* Removes the last pool ball of `type` (swap with the last ball). */
+static void pool_remove(World *w, uint8_t type)
+{
+    uint8_t i = w->nballs;
+
+    while (i > 0u) {
+        i--;
+        if (w->balls[i].type == type) {
+            w->balls[i] = w->balls[--w->nballs];
+            return;
+        }
+    }
+}
+
+/* Works out sim[] from owned[] and pool_cap, then adds/removes real balls to match. */
+static void rebalance(World *w)
+{
+    uint16_t total = 0, rem[BALL_TYPES];
+    uint8_t target[BALL_TYPES], have[BALL_TYPES];
+    uint8_t t, i, cap = w->pool_cap, used = 0, k = 0;
+
+    for (t = 0; t < BALL_TYPES; t++) {
+        total = (uint16_t)(total + w->owned[t]);
+        if (w->owned[t]) k++;
+    }
+
+    if (total <= cap) {
+        for (t = 0; t < BALL_TYPES; t++) target[t] = (uint8_t)w->owned[t];
+    } else {
+        /* one each for every owned type, the rest by largest remainder */
+        uint8_t r = (uint8_t)(cap - k);
+        for (t = 0; t < BALL_TYPES; t++) {
+            uint16_t share = (uint16_t)(w->owned[t] * r);
+            target[t] = w->owned[t] ? (uint8_t)(1u + share / total) : 0u;
+            rem[t] = w->owned[t] ? (uint16_t)(share % total) : 0u;
+            used = (uint8_t)(used + target[t]);
+        }
+        while (used < cap) {
+            uint8_t best = 0xFFu;
+            for (t = 0; t < BALL_TYPES; t++) {
+                if (target[t] < w->owned[t] && (best == 0xFFu || rem[t] > rem[best])) best = t;
+            }
+            if (best == 0xFFu) break;
+            target[best]++;
+            rem[best] = 0;
+            used++;
+        }
+    }
+
+    /* remove surplus first so there's room to add */
+    for (t = 0; t < BALL_TYPES; t++) have[t] = 0;
+    for (i = 0; i < w->nballs; i++) have[w->balls[i].type]++;
+    for (t = 0; t < BALL_TYPES; t++)
+        while (have[t] > target[t]) { pool_remove(w, t); have[t]--; }
+    for (t = 0; t < BALL_TYPES; t++)
+        while (have[t] < target[t]) { pool_add(w, t); have[t]++; }
+
+    for (t = 0; t < BALL_TYPES; t++) {
+        uint16_t hidden = (uint16_t)(w->owned[t] - target[t]);
+        w->sim[t] = target[t];
+        if (target[t] == 0u) {
+            w->agg_mult[t] = 0;
+        } else {
+            /* hidden / real * AGG_GAIN, in 8.8. Rare path: 32-bit maths is fine. */
+            uint32_t m = ((uint32_t)hidden * AGG_GAIN) / target[t];
+            w->agg_mult[t] = m > 0xFFFFu ? 0xFFFFu : (uint16_t)m;
+        }
+    }
 }
 
 bool world_add_ball(World *w, uint8_t type)
 {
-    Ball *b;
-    uint16_t r;
+    uint16_t total = 0;
+    uint8_t t;
 
-    if (w->nballs >= MAX_BALLS) return false;
-    b = &w->balls[w->nballs++];
-    r = rng_next(&w->rng);
-    b->type = type;
-    b->ang = (uint8_t)(r & (BALL_ANGLES - 1u));
-    b->x = (int16_t)(FIELD_W_UNITS / 2);
-    b->y = (int16_t)(FIELD_H_UNITS - CELL_UNITS / 2);
-    set_velocity(w, b, (r & 0x100u) != 0u, true);   /* always upward */
+    for (t = 0; t < BALL_TYPES; t++) total = (uint16_t)(total + w->owned[t]);
+    if (total >= OWNED_MAX) return false;
+    w->owned[type]++;
+    rebalance(w);
     return true;
+}
+
+void world_set_owned(World *w, uint8_t type, uint16_t count)
+{
+    uint16_t others = 0;
+    uint8_t t;
+
+    for (t = 0; t < BALL_TYPES; t++)
+        if (t != type) others = (uint16_t)(others + w->owned[t]);
+    if (count > OWNED_MAX - others) count = (uint16_t)(OWNED_MAX - others);
+    w->owned[type] = count;
+    rebalance(w);
+}
+
+void world_set_pool_cap(World *w, uint8_t cap)
+{
+    if (cap == 0u) cap = 1u;
+#if MAX_BALLS < 255
+    if (cap > MAX_BALLS) cap = MAX_BALLS;
+#endif
+    w->pool_cap = cap;
+    rebalance(w);
 }
 
 void world_set_speed(World *w, uint8_t type, uint8_t speed)
@@ -79,19 +230,99 @@ void world_set_damage(World *w, uint8_t type, uint8_t size, uint16_t units)
     w->dmg[type][size] = units ? units : 1u;
 }
 
-/* A ball of `b->type` hits brick `idx`. */
-static void hit(World *w, const Ball *b, uint8_t idx)
+/* A ball of `type` (real or hidden) hits brick `idx`. */
+static void apply_hit(World *w, uint8_t type, uint8_t idx)
 {
     Field *f = &w->field;
     Brick *br = &f->bricks[idx];
-    uint16_t u = w->dmg[b->type][br->info & BI_SIZE_MASK];
+    uint16_t u = w->dmg[type][br->info & BI_SIZE_MASK];
 
     if (br->info & BI_POISONED) {
         uint16_t bonus = POISON_BONUS(u);
         u = (uint16_t)(u > (uint16_t)(HP_FULL - bonus) ? HP_FULL : u + bonus);
     }
+    if (!field_hit(f, idx, u) && type == BALL_POISON) field_poison(f, idx);
+}
+
+/* A real (pool) ball hits a brick: apply it and earn hidden hits for its type. */
+static void hit(World *w, const Ball *b, uint8_t idx)
+{
+    uint16_t c = w->agg_credit[b->type];
+    uint16_t m = w->agg_mult[b->type];
+
     w->hits++;
-    if (!field_hit(f, idx, u) && b->type == BALL_POISON) field_poison(f, idx);
+    apply_hit(w, b->type, idx);
+    w->agg_credit[b->type] = (uint16_t)(c > (uint16_t)(0xFFFFu - m) ? 0xFFFFu : c + m);
+}
+
+/*
+ * Target for hidden hits: cast a ray from a random edge along a random
+ * row/column and take the first brick, so hidden balls hit exposed bricks
+ * like real ones. BRICK_NONE only when the field is empty.
+ *
+ * The ray never misses: if the random lane is empty, it moves on to the next
+ * lane that has brick cells (row_cells/col_cells). Misses matter - a lost
+ * hidden hit slows the stage, which lowers the real balls' hit rate, which
+ * earns fewer hidden hits, and the shortfall compounds (Phase 3 calibration).
+ *
+ * Z80 notes: lanes are picked with multiply-and-shift rather than % (a division
+ * routine under SDCC) and the scan walks a pointer instead of 2D indexing.
+ */
+static uint8_t agg_target(World *w)
+{
+    const Field *f = &w->field;
+    const uint8_t *c;
+    uint16_t r;
+    uint8_t lane, idx;
+    int8_t step;
+
+    if (!f->alive) return BRICK_NONE;
+    r = rng_next(&w->rng);
+    if (r & 2u) {   /* along a column, from the top or bottom edge */
+        lane = (uint8_t)(((uint16_t)(uint8_t)(r >> 8) * GRID_W) >> 8);
+        while (!f->col_cells[lane]) if (++lane >= GRID_W) lane = 0;
+        c = (r & 1u) ? &f->cells[GRID_H - 1u][lane] : &f->cells[0][lane];
+        step = (r & 1u) ? (int8_t)-(int8_t)GRID_W : (int8_t)GRID_W;
+    } else {        /* along a row, from the left or right edge */
+        lane = (uint8_t)(((uint16_t)(uint8_t)(r >> 8) * GRID_H) >> 8);
+        while (!f->row_cells[lane]) if (++lane >= GRID_H) lane = 0;
+        c = (r & 1u) ? &f->cells[lane][GRID_W - 1u] : &f->cells[lane][0];
+        step = (r & 1u) ? (int8_t)-1 : (int8_t)1;
+    }
+    /* the lane has a brick cell, so this ends inside the field */
+    while ((idx = *c) == BRICK_NONE) c += step;
+    return idx;
+}
+
+/*
+ * Spend earned hidden hits, at most AGG_MAX_PER_TICK per type per tick.
+ * Bursts: consecutive hidden hits of a type keep hitting the brick the last
+ * ray found until it breaks - same per-hit damage and poison rules, but one
+ * ray per brick instead of one per hit (Z80 cost).
+ */
+static void emit_hidden(World *w)
+{
+    uint8_t t, n, idx;
+
+    for (t = 0; t < BALL_TYPES; t++) {
+        n = (uint8_t)(w->agg_credit[t] >> 8);
+        if (n == 0u) continue;
+        if (n > AGG_MAX_PER_TICK) n = AGG_MAX_PER_TICK;
+        w->agg_credit[t] = (uint16_t)(w->agg_credit[t] - (uint16_t)((uint16_t)n << 8));
+        idx = w->agg_brick[t];
+        while (n--) {
+            if (idx == BRICK_NONE || !(w->field.bricks[idx].info & BI_ALIVE)) {
+                idx = agg_target(w);
+                if (idx == BRICK_NONE) {
+                    w->agg_missed++;
+                    continue;
+                }
+            }
+            w->agg_hits++;
+            apply_hit(w, t, idx);
+        }
+        w->agg_brick[t] = idx;
+    }
 }
 
 /* Wall bounce extras: occasional angle nudge (breaks repeating loops) and seeking. */
@@ -171,6 +402,7 @@ void world_step(World *w)
     uint8_t i;
 
     for (i = 0; i < w->nballs; i++) step_ball(w, &w->balls[i]);
+    emit_hidden(w);
     w->tick++;
 }
 

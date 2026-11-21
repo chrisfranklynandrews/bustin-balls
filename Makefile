@@ -51,7 +51,7 @@ PC_CORE_CFLAGS := $(PC_CFLAGS) -mgeneral-regs-only
 Z80_CFLAGS := -mz80 --std-c11 $(INC)
 SMS_CFLAGS := $(Z80_CFLAGS) -I$(SMSLIB_INC) -Isrc/sms --peep-file $(PEEP_RULES)
 
-.PHONY: all test lint pc-test z80-test z80-bench pc-sim sms run clean
+.PHONY: all test lint pc-test z80-test z80-bench pc-sim pc-calib sms run clean
 all: test pc-sim sms
 
 test: lint pc-test z80-test
@@ -90,6 +90,23 @@ pc-test: $(BUILD)/pc/test_core.exe
 	@$<
 
 pc-sim: $(BUILD)/pc/ballbreaker-sim.exe
+
+# Calibration build: same core, but room to simulate every owned ball for real.
+CALIB_CORE_OBJ := $(CORE_SRC:src/core/%.c=$(BUILD)/pc-calib/core/%.o)
+
+$(BUILD)/pc-calib/core/%.o: src/core/%.c src/core/*.h
+	@mkdir -p $(@D)
+	$(CC_PC) $(PC_CORE_CFLAGS) -DMAX_BALLS=255u -c $< -o $@
+
+$(BUILD)/pc-calib/calib_main.o: src/pc/calib_main.c src/core/*.h
+	@mkdir -p $(@D)
+	$(CC_PC) $(PC_CFLAGS) -DMAX_BALLS=255u -c $< -o $@
+
+$(BUILD)/pc-calib/ballbreaker-calib.exe: $(CALIB_CORE_OBJ) $(BUILD)/pc-calib/calib_main.o
+	$(CC_PC) $^ -o $@
+
+pc-calib: $(BUILD)/pc-calib/ballbreaker-calib.exe
+	@$<
 
 # ---- Z80 tests under ucsim ---------------------------------------------
 Z80T_OBJ := $(patsubst %.c,$(BUILD)/z80test/%.rel,$(CORE_SRC) $(TEST_SRC) tests/support_z80.c)

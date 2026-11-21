@@ -1,8 +1,11 @@
 #!/bin/sh
-# Z80 micro-benchmarks under ucsim. Usage (from repo root): sh tools/z80bench.sh
+# Z80 micro-benchmarks under ucsim. Usage (from repo root):
+#   sh tools/z80bench.sh          all operations
+#   sh tools/z80bench.sh 16 17    only these operation numbers (0 = loop overhead, always run)
 # Prints average ucsim ticks (~Z80 T-states) per operation and the share of
 # one NTSC frame (3.579545 MHz / 60 Hz = 59659 T-states).
 set -e
+ONLY=" $* "
 
 SDCC=${SDCC:-sdcc}
 UCSIM=${UCSIM:-ucsim_z80}
@@ -11,7 +14,7 @@ N=100
 FRAME=59659
 mkdir -p "$OUT"
 
-names="empty-loop rng_next u16-sub u32-add u32-mul u16xu16->u32 bn_add(same-e) bn_add(diff-e) bn_sub bn_cmp bn_mul bn_mul_u16 bn_shl(norm) bn_pow10(250) bn_format(big) bn_format(small) world_step(16-balls)"
+names="empty-loop rng_next u16-sub u32-add u32-mul u16xu16->u32 bn_add(same-e) bn_add(diff-e) bn_sub bn_cmp bn_mul bn_mul_u16 bn_shl(norm) bn_pow10(250) bn_format(big) bn_format(small) world_step(full-pool) world_step(pool+hidden)"
 
 CORE_RELS=""
 for f in src/core/*.c; do
@@ -30,6 +33,10 @@ printf '%-18s %10s %8s\n' "operation" "T-states" "% frame"
 op=0
 base=0
 for name in $names; do
+    if [ "$ONLY" != "  " ] && [ $op -ne 0 ] && [ "${ONLY#* $op }" = "$ONLY" ]; then
+        op=$((op + 1))
+        continue
+    fi
     for n in 0 $N; do
         "$SDCC" -mz80 --std-c11 -Isrc/core -DOP=$op -DN=$n -c tests/bench_z80.c -o "$OUT/bench.rel"
         "$SDCC" -mz80 "$OUT/bench.rel" $CORE_RELS -o "$OUT/bench_${op}_${n}.ihx"

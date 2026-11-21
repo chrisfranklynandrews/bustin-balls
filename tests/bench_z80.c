@@ -40,11 +40,19 @@ int main(void)
 #ifndef NOLEVEL
     level_load_test(&world.field, 0);
 #endif
-    for (i = 0; i < 16u; i++) {
+    for (i = 0; i < MAX_BALLS; i++) {
         (void)world_add_ball(&world, (uint8_t)(i & 3u));
         world_set_damage(&world, (uint8_t)(i & 3u), (uint8_t)(i % 3u), 1u); /* bricks survive */
     }
     for (i = 0; i < 200u; i++) world_step(&world);   /* spread the balls out first */
+#endif
+#if OP == 17
+    /* full real pool plus hidden balls up to 255 owned (the SMS worst case) */
+    world_init(&world, 5u);
+    level_load_test(&world.field, 0);
+    world_set_owned(&world, BALL_BASIC, 255u);
+    for (i = 0; i < BRICK_SIZES; i++) world_set_damage(&world, BALL_BASIC, (uint8_t)i, 1u);
+    for (i = 0; i < 200u; i++) world_step(&world);
 #endif
 
     for (i = 0; i < N; i++) {
@@ -81,7 +89,10 @@ int main(void)
 #elif OP == 15
         bn_format(s, &small);
 #elif OP == 16
-        /* one tick with 16 balls on the test layout (divide by 16 for per-ball) */
+        /* one tick with a full real pool (MAX_BALLS) on the test layout */
+        world_step(&world);
+#elif OP == 17
+        /* one tick: full real pool + hidden hits for the rest of 255 */
         world_step(&world);
 #else
 #error unknown OP

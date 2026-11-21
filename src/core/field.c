@@ -14,9 +14,12 @@ void field_clear(Field *f)
 {
     uint8_t x, y, i;
 
-    for (y = 0; y < GRID_H; y++)
+    for (y = 0; y < GRID_H; y++) {
+        f->row_cells[y] = 0;
         for (x = 0; x < GRID_W; x++)
             f->cells[y][x] = BRICK_NONE;
+    }
+    for (x = 0; x < GRID_W; x++) f->col_cells[x] = 0;
     f->count = 0;
     f->alive = 0;
     f->ndirty = 0;
@@ -33,12 +36,21 @@ static void mark_dirty(Field *f, uint8_t idx)
     Brick *b = &f->bricks[idx];
 
     if (b->info & BI_DIRTY) return;
-    b->info |= BI_DIRTY;
     if (f->ndirty < DIRTY_MAX) {
+        b->info |= BI_DIRTY;            /* flag only what's actually queued */
         f->dirty[f->ndirty++] = idx;
     } else {
-        f->redraw_all = true;
+        f->redraw_all = true;           /* renderer must refresh everything */
     }
+}
+
+void field_dirty_reset(Field *f)
+{
+    uint8_t i;
+
+    for (i = 0; i < f->ndirty; i++) f->bricks[f->dirty[i]].info &= (uint8_t)~BI_DIRTY;
+    f->ndirty = 0;
+    f->redraw_all = false;
 }
 
 bool field_add_brick(Field *f, uint8_t x, uint8_t y, uint8_t size, uint8_t flags)
@@ -62,6 +74,8 @@ bool field_add_brick(Field *f, uint8_t x, uint8_t y, uint8_t size, uint8_t flags
     for (j = 0; j < h; j++)
         for (i = 0; i < w; i++)
             f->cells[y + j][x + i] = idx;
+    for (j = 0; j < h; j++) f->row_cells[y + j] = (uint8_t)(f->row_cells[y + j] + w);
+    for (i = 0; i < w; i++) f->col_cells[x + i] = (uint8_t)(f->col_cells[x + i] + h);
     f->alive++;
     mark_dirty(f, idx);
     return true;
@@ -77,6 +91,8 @@ static void destroy(Field *f, uint8_t idx)
     for (j = 0; j < h; j++)
         for (i = 0; i < w; i++)
             f->cells[b->y + j][b->x + i] = BRICK_NONE;
+    for (j = 0; j < h; j++) f->row_cells[b->y + j] = (uint8_t)(f->row_cells[b->y + j] - w);
+    for (i = 0; i < w; i++) f->col_cells[b->x + i] = (uint8_t)(f->col_cells[b->x + i] - h);
     b->hp = 0;
     b->info &= (uint8_t)~BI_ALIVE;
     f->alive--;

@@ -2,7 +2,7 @@
 
 Working title. A single-player incremental ("idle") brick-breaker for retro hardware, inspired by the genre of modern idle ball-breaker games but redesigned around 8/16-bit constraints.
 
-- **Primary target:** Sega Master System (PAL first, NTSC-safe). Runs in emulators; real hardware not required.
+- **Primary target:** Sega Master System. **NTSC (60 Hz) is the reference** for timing and frame budgets everywhere, so behaviour is consistent; PAL just has spare time. Runs in emulators; real hardware not required.
 - **Later target:** Amiga 1200 (AGA). No Amiga work until the game is proven on SMS.
 - **Dev target:** PC (Windows), for tests, simulation and balancing.
 
@@ -70,10 +70,21 @@ At most **256 owned balls in total** (probably fewer — the incremental curve s
 **How many balls the player owns has nothing to do with how many the hardware moves or draws.**
 - **Owned:** a count per type. This is what the HUD shows.
 - **Simulated:** a fixed pool of real moving balls (size set per platform by measurement).
-- **Aggregate:** owned balls not in the pool add damage statistically (hits/sec × power, spread over bricks).
+- **Aggregate:** owned balls not in the pool add damage as "hidden hits" (see below).
 - **Visible:** whatever the renderer can afford. Special/rare types get priority.
 
 The display **does not need to be real time**: skipping frames, updating balls in turns across frames, and flicker are all acceptable on SMS. (Amiga players will expect less flicker.)
+
+### How hidden balls work — Decided (Phase 3, `src/core/world.c`)
+- **Pool:** 12 real (visible) balls on SMS (`MAX_BALLS`). With 12 or fewer owned, every ball is real. Above that, every owned type gets at least one real ball and the rest of the pool is shared in proportion (largest remainder).
+- **Hidden hits are earned by real hits.** Each hit by a real ball of type *t* earns `hidden / real × gain` hidden hits for that type. So hidden balls automatically slow down when the real ones do (sparse field, last bricks, awkward layout).
+- **Targeting:** a hidden hit casts a ray from a random edge along a random row or column and hits the first brick, so hidden balls wear down *exposed* bricks the way real balls do, rather than punching holes in the middle. Rays only use lanes that contain bricks, so they never miss. Consecutive hidden hits of a type keep hitting that brick until it breaks (a **burst**), which saves the ray cost.
+- **Gain 1.625.** Hidden hits clear exactly the exposed bricks real balls would hit next, so the real balls earn fewer hidden hits than an all-real swarm would. Without gain the pool delivered 0.67–0.83 of a full simulation.
+- **Calibration** (`make pc-calib`: the same scenarios fully simulated vs. 16 + hidden, 5 seeds × 30 min): **within ±10%** for 32–255 owned and mixed types. Re-run it whenever ball speeds, layouts or hit rules change.
+- **Bugs found along the way:**
+  - Balls bought together all spawned at one point and travelled in clumps; they now spawn at random positions along the bottom.
+  - A new stage loaded on top of the balls, and balls stuck inside bricks hit every tick; `world_new_stage()` now moves them back to the bottom.
+- **Z80 cost:** 12 real balls about 33,300 T per tick (56% of an NTSC frame); hidden hits about 1,850 T each (typically about 3 per tick at 255 owned, at most 8 per type). Worst case measured: 51,100 T (86%) before drawing. Calibration with a 12-ball pool: 0.90–1.06 of a full simulation, same gain.
 
 ### Merging — Parked
 Started as an engine optimisation, not a game mechanic. The player-facing game has no merging. Revisit only if playtesting shows a fixed inventory would add interesting choices.
@@ -168,7 +179,7 @@ SDCC 4.5.24 #16497 miscompiles `x <<= 8` on a `uint32_t` stored on the stack: it
 
 ## 5. Time & idling
 
-- **Simulation time is separate from display refresh.** Balls move in units per second, not per frame. PAL 50 Hz is the reference; the frame budget is designed to fit NTSC's **16.67 ms** from day one.
+- **Simulation time is separate from display refresh.** Balls move in units per second, not per frame. **NTSC is the reference** — Decided: frame budgets are NTSC's **16.67 ms (about 59,700 T)**, and PAL simply has spare time.
 - **No offline progress** — Decided. The SMS has no real-time clock, so it can't know how long it was switched off. Idling happens only while it's running. (The Amiga could do offline progress later, but it isn't a requirement.)
 
 ---

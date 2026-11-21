@@ -38,14 +38,21 @@ Each phase has an **exit check** — don't move on until it passes.
 
 **Exit:** ✅ the same simulation runs on both; ✅ ball budget known.
 
-**Decision:** the SMS simulated pool is **16 balls**. That's a round number and leaves headroom below the 17-ball limit for HUD, effects and the economy. Owned balls beyond 16 are handled by aggregate damage (Phase 3). A hand-written Z80 `step_ball` could raise the pool later.
+**Decision:** the SMS real-ball pool was set to 16, then **12** in Phase 3 to leave room for hidden hits at high ball counts on NTSC (the reference). A hand-written Z80 `step_ball` could raise it later, but only once we know more about the game (no premature optimisation).
 
 ## Phase 3 — Ball population model
-- Simulated pool + aggregate damage for the owned balls outside the pool (owned ≤ 256).
-- Calibrate aggregate damage against full simulation on PC (they should give similar DPS).
-- Updating balls in turns across frames, for when the pool is bigger than one frame's budget.
+- ✅ Owned vs. real: up to 256 owned balls, a 12-ball real pool shared between types, the rest as hidden hits (design.md §2 "How hidden balls work").
+- ✅ Calibrated against full simulation (`make pc-calib`): within ±10% for 32–255 owned and mixed types.
+- ✅ Fixed two real bugs found by calibration: clumped spawns, and balls trapped inside a newly loaded stage.
+- ✅ Cross-check test with hidden balls (PC == Z80); `make z80-bench` entries for a full real pool, with and without hidden balls.
+- ✅ SMS: Button 1 buys 1 ball, Up buys 10; HUD shows owned vs. real.
+- ➖ Updating balls in turns across frames: not needed yet, since the pool is sized to fit.
+- ✅ **Frame budget:** pool reduced to 12 so 255 owned balls fit NTSC (12 real = 33,300 T; typically about 39,000 T with hidden hits, before drawing). Assembly optimisation deferred.
+- ✅ SMS controls: 1 adds a ball, 2 removes one, Up/Down add/remove 10, Pause toggles the profiler.
 
-**Exit:** 256 owned balls behave plausibly; SMS stays within the 16.67 ms frame budget.
+- ✅ Fixed: destroyed bricks stayed on screen at high ball counts (an overflowing dirty queue left bricks flagged forever). The SMS now refreshes with a 2-rows-per-frame sweep instead of a display-off redraw, so there are no blank frames.
+
+**Exit:** ✅ 256 owned balls behave plausibly (calibrated); ✅ Emulicious profiler at 256 owned / 12 real: work ends around visible line 133, about 78% of an NTSC frame, a steady 60 fps.
 
 ## Phase 4 — Run economy & stages
 - Run currency, buying balls (×1/×10/×20/MAX), speed/power upgrades per type, geometric price curves.

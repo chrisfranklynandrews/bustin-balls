@@ -71,6 +71,7 @@ int main(int argc, char **argv)
             stage_start = w.tick;
             stages++;
             level_load_test(&w.field, (uint8_t)stages);
+            world_new_stage(&w);
         }
     }
     c1 = clock();

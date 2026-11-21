@@ -22,9 +22,13 @@
 #define SIM_HZ 50u
 
 #define MAX_BRICKS 255u   /* brick index is a uint8_t; 0xFF means "no brick" */
-/* Simulated ball pool. 16 on SMS: measured limit is 17 with drawing (Phase 2);
-   owned balls beyond the pool become aggregate damage (Phase 3). */
-#define MAX_BALLS  16u
+/* Real (visible, simulated) ball pool. 12 on SMS: 17 real balls fill an NTSC
+   frame with drawing (Phase 2), and hidden hits need room too at high ball
+   counts (Phase 3). Owned balls beyond the pool become hidden hits.
+   The PC calibration tool builds with -DMAX_BALLS=255 to simulate everything. */
+#ifndef MAX_BALLS
+#define MAX_BALLS  12u
+#endif
 
 /* Speeds are units per tick and must stay below one cell per tick per axis
    so collision can't skip a cell: max speed 255 * 116/128 = 231 < 256. */

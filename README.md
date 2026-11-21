@@ -42,6 +42,8 @@ VS Code: `Ctrl+Shift+B` builds; tasks are in `.vscode/tasks.json`.
 
 Emulicious keys (defaults on this setup): **A** = Button 1, **S** = Button 2, arrow keys = D-pad.
 
+Current ROM (debug build): Button 1 adds a ball, Button 2 removes one, Up/Down add/remove 10, Pause toggles the CPU profiler band (blue = simulation, red = drawing; a band at the top of the screen means the work ran past vblank).
+
 ## Layout
 
 ```

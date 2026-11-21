@@ -44,6 +44,10 @@ typedef struct {
     uint8_t cells[GRID_H][GRID_W];
     uint8_t count;              /* bricks allocated this stage */
     uint8_t alive;              /* bricks still standing */
+    /* Live brick cells per row / column, so hidden-hit rays only pick lanes
+       that contain a brick (world.c agg_hit). */
+    uint8_t row_cells[GRID_H];
+    uint8_t col_cells[GRID_W];
 
     /* Bricks whose appearance changed, for the renderer. */
     uint8_t dirty[DIRTY_MAX];
@@ -64,6 +68,12 @@ bool    field_hit(Field *f, uint8_t idx, uint16_t units);
 void    field_poison(Field *f, uint8_t idx);
 /* Pops one dirty brick index; false when the queue is empty. */
 bool    field_take_dirty(Field *f, uint8_t *idx);
+/*
+ * Empties the dirty queue and clears redraw_all. Call when the renderer starts
+ * a full refresh (redraw_all was set because the queue overflowed or a new
+ * stage was loaded); changes after this call are queued again as normal.
+ */
+void    field_dirty_reset(Field *f);
 void    field_collect_kills(Field *f, uint16_t kills[BRICK_SIZES], uint16_t cash_kills[BRICK_SIZES], uint16_t *diamonds);
 
 uint8_t brick_w(uint8_t size);
