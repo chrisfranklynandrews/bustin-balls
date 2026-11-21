@@ -66,13 +66,21 @@ Each phase has an **exit check** — don't move on until it passes.
 **Exit:** ✅ the bot run ramps fast and slows to a crawl, with the wall inside the agreed 15–30 min window.
 
 ## Phase 5 — Prestige
-- Prestige points formula, permanent multipliers, extra capacity, unlocks.
-- Diamond shop: per-ball-type stars (permanent multipliers). Separate from the prestige shop, which sells global upgrades.
-- Multi-run bot simulation: time to each prestige, how far each run gets.
+- ✅ PP = 1.1^(stage − 25) from stage 25; prestige shop (damage, cash, head start, starting balls, ball capacity, bulk buying); diamond shop (unlock Heavy/Poison/Seeking, per-type stars). Details in design.md §1 "Prestige".
+- ✅ Run modifiers (`RunMods`) carry permanent bonuses into a run; with none, behaviour is unchanged (all earlier tests and golden values unchanged).
+- ✅ Bot plays many runs (`ballbreaker-bot -r N -p S`): player models "prestige when a stage takes > S seconds" and "PP-optimal".
+- ✅ Tests: points, shops, locks and cap, prestige flow, PC-vs-Z80 cross-check of two runs with a prestige.
+- ✅ Found and fixed: the Z80 test program had outgrown its memory map (code silently overlapping data, so it hung); `tools/check-map.sh` now fails any build where that happens, and checks the SMS ROM's code stays under 0x8000 until ROM banking.
+- ✅ SMS debug: Down prestiges, HUD shows PP, diamonds, run number.
+- ✅ Decided: no cap on head start/PP despite short PP-optimal runs; a badge system rewarding longer runs is parked for later.
 
-**Exit:** the first several prestiges feel progressively faster on paper; progression curve documented.
+**Exit:** ✅ every run goes further than the last (stuck-60 s player: run 1 14 min, stage 75; 10 runs later stage 189; stuck-180 s player: run 1 40 min, stage 87; later stage 220); types unlock gradually over runs 1–4.
 
-## Phase 6 — PC viewer *(optional, can move earlier)*
+## Phase 6 — PC viewer — ❌ Dropped (user decision)
+Not needed: the SMS build runs fast enough in Emulicious to play and judge the game directly; balancing uses the headless bot.
+
+<!-- original plan kept for reference -->
+### (dropped) PC viewer
 - SDL2 or raylib window over the same core: see balls, bricks, debug overlays, live tuning.
 - For when the numbers look right but we need to *see* if it's fun.
 

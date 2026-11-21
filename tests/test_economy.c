@@ -19,7 +19,7 @@ static void test_new_run(void)
     char s[BN_FMT_LEN];
 
     world_init(&w, 1u);
-    econ_new_run(&r, &w);
+    econ_new_run(&r, &w, NULL);
     CHECK_EQ16(r.stage, 1);
     CHECK(bn_is_zero(&r.cash));
     CHECK_EQ16(w.owned[BALL_BASIC], 1);             /* the free ball */
@@ -37,7 +37,7 @@ static void test_collect_and_buy(void)
     char s[BN_FMT_LEN];
 
     world_init(&w, 1u);
-    econ_new_run(&r, &w);
+    econ_new_run(&r, &w, NULL);
 
     /* 3 large (1 each) + 1 small cash brick (5 x 5) = 28 */
     w.field.kills[BRICK_LARGE] = 3;
@@ -72,7 +72,7 @@ static void test_collect_and_buy(void)
 static void test_stage_and_speed(void)
 {
     world_init(&w, 1u);
-    econ_new_run(&r, &w);
+    econ_new_run(&r, &w, NULL);
     econ_next_stage(&r, &w);
     CHECK_EQ16(r.stage, 2);
     /* growth compounds from small values thanks to the fixed-point fraction */
@@ -104,7 +104,7 @@ static void test_economy_crosscheck(void)
     bool same = true;
 
     world_init(&w, 1u);
-    econ_new_run(&r, &w);
+    econ_new_run(&r, &w, NULL);
     for (tick = 1; tick <= 1500u; tick++) {
         world_step(&w);
         if (tick % 10u == 0u) econ_collect(&r, &w);

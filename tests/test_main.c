@@ -9,10 +9,12 @@
 
 int main(void)
 {
-    test_core();
-    test_bignum();
-    test_sim();
-    test_economy();
+    /* group names are printed so a slow or stuck Z80 run shows where it is */
+    tf_puts("core\n");     test_core();
+    tf_puts("bignum\n");   test_bignum();
+    tf_puts("sim\n");      test_sim();
+    tf_puts("economy\n");  test_economy();
+    tf_puts("prestige\n"); test_prestige();
 #ifdef BB_PC_TESTS
     test_bignum_fuzz_pc();
 #endif

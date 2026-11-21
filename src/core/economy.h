@@ -30,7 +30,25 @@ enum { UPG_SPEED = 0, UPG_POWER = 1, UPG_KINDS = 2 };
    speed limit (balls must stay under one cell per tick). */
 #define UPG_LEVEL_MAX 255u
 
+/*
+ * Modifiers from permanent progress, fixed for the length of a run.
+ * prestige.c builds them from Meta; NULL / econ_mods_default() = no bonuses,
+ * everything unlocked, cap OWNED_MAX (what the tests and tools use).
+ */
 typedef struct {
+    BigNum   power_mult[BALL_TYPES];  /* fixed point, 1.0 = no bonus */
+    BigNum   cash_mult;               /* fixed point */
+    uint16_t ball_cap;                /* max owned balls (<= OWNED_MAX) */
+    uint8_t  unlocked;                /* bit per ball type that can be bought */
+    uint16_t start_stage;
+    uint8_t  start_balls;             /* free Basic balls at run start (>= 1) */
+    uint8_t  bulk;                    /* 0: x1 only, 1: x10, 2: x20, 3: MAX (UI) */
+} RunMods;
+
+void econ_mods_default(RunMods *m);
+
+typedef struct {
+    RunMods  mods;
     BigNum   cash;
     uint16_t stage;                              /* 1-based */
     uint8_t  level[BALL_TYPES][UPG_KINDS];
@@ -41,14 +59,16 @@ typedef struct {
     BigNum   upg_price[BALL_TYPES][UPG_KINDS];   /* price of the next level */
     BigNum   power[BALL_TYPES];                  /* damage per hit */
     BigNum   hp[BRICK_SIZES];                    /* full HP of a brick this stage */
-    BigNum   reward[BRICK_SIZES];                /* cash per brick this stage */
+    BigNum   reward[BRICK_SIZES];                /* base cash per brick this stage */
+    BigNum   reward_paid[BRICK_SIZES];           /* reward * cash_mult (what's paid) */
 
     uint32_t diamonds;                           /* collected this run (spent in Phase 5) */
     uint32_t bricks_destroyed;
 } Run;
 
-/* New run: no cash, stage 1, one free Basic ball, test layout loaded. */
-void econ_new_run(Run *r, World *w);
+/* New run: no cash, start stage, free Basic ball(s), layout loaded.
+   mods may be NULL (no bonuses). */
+void econ_new_run(Run *r, World *w, const RunMods *mods);
 
 /* Folds destroyed bricks into cash/diamonds. Call a few times per second. */
 void econ_collect(Run *r, World *w);
@@ -67,6 +87,13 @@ bool econ_buy_upgrade(Run *r, World *w, uint8_t type, uint8_t kind);
    bulk buy costs exactly the sum of the individual prices. */
 uint8_t econ_buy_ball_n(Run *r, World *w, uint8_t type, uint8_t qty);
 uint8_t econ_buy_upgrade_n(Run *r, World *w, uint8_t type, uint8_t kind, uint8_t qty);
+
+/* Fixed-point helpers shared with prestige.c */
+void econ_fixed(BigNum *out, uint32_t whole);
+/* out = p0 * g^n (g in Q4.12), truncated at each step */
+void econ_grown(BigNum *out, uint16_t p0, uint16_t g, uint16_t n);
+/* r = a * b for two fixed-point values */
+void econ_mul_fixed(BigNum *r, const BigNum *a, const BigNum *b);
 
 /* Formats an economy big number (cash, price...) for display, dropping the
    fraction: out must hold BN_FMT_LEN chars. */

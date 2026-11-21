@@ -41,6 +41,29 @@ Upgrading Basic speed improves every Basic ball, including ones bought later. Bu
 ### Purchase quantity — Provisional
 ×1 at start; ×10, ×20, MAX unlocked through prestige. Bulk price must equal the sum of individual prices (geometric series), never `price × k`. Implemented as repeated single purchases (`econ_buy_*_n`), so this holds by construction.
 
+### Prestige — Decided (Phase 5, `src/core/prestige.c`; numbers are placeholders)
+- **When:** from stage 25. **PP = 1.1^(stage − 25)** (fixed point; stage 100 gives about 1,280 PP).
+  - Exponential on purpose. A quadratic formula (first try) made very short runs optimal: the bot prestiged every minute ("prestige spam").
+  - With ×1.1 per stage, PP per minute peaks when one stage takes about 9.5% of the run so far, which puts the natural prestige point at the wall.
+  - The peak is very flat: a player who prestiges anywhere from about 8 minutes to 2 hours into run 1 loses little.
+- **Prestige shop** (PP; price growth per level in brackets):
+
+  | Item | Effect | Price |
+  |---|---|---|
+  | Damage | ×1.25 all damage per level | 1 (×1.6) |
+  | Cash | ×1.25 cash per level | 1 (×1.6) |
+  | Head start | start at stage 1 + 5 per level, max 20 levels | 5 (×2) |
+  | Starting balls | +2 free Basic balls per level, max 20 | 2 (×1.8) |
+  | Ball capacity | cap **starts at 50**, +25 per level, up to 256 | 3 (×2) |
+  | Bulk buying | ×10, ×20, MAX (3 levels) | 5 (×5) |
+
+- **Diamond shop:** diamonds come from diamond bricks and are **banked immediately** (never lost on prestige).
+  - Heavy, Poison and Seeking **start locked** and are unlocked for 25 / 75 / 150 diamonds. The bot gets them after runs 1, 2 and 3–4.
+  - **Stars:** ×1.5 damage per star for one type; first star costs 25, ×1.5 per star.
+- **Auto-buy is not a game feature** (user decision). The greedy bot is a dev and balancing tool only.
+- **Short optimal runs — Decided: leave uncapped.** A PP-optimising player ends up prestiging every 1–3 minutes once the head start is large, because runs start close to the wall. Players who prestige when they feel stuck aren't affected. No cap on head start or PP for now.
+- **Parked idea (user): a badge system** (or similar) that rewards longer runs, e.g. badges for milestones within a single run. Would also counter the short-run optimum above.
+
 ### Economy mechanics — Decided (Phase 4, `src/core/economy.c`)
 - **Step-by-step prices:** `price(n+1) = price(n) × growth`, truncated. Cached prices updated after each purchase are bit-identical to a from-scratch recompute (after loading a save, or on the other platform). A test checks this.
 - **Fixed point:** every economy big number carries 16 fraction bits. Without them, small values never grow (a reward of 1 × 1.12 truncates back to 1 every stage); that was a real bug that created a fake wall in the first bot run.
@@ -255,6 +278,7 @@ void game_prestige(GameState *g);
 - Ball pacing: about 0.6 hits per second per ball on the test layout feels slow for an idle game. Balls spend much of their time crossing the empty lower half. Tune speeds and layouts once there's an economy.
 
 ## 10. Parked
+- Badge system rewarding longer runs (see §1 Prestige).
 - Player-facing merging.
 - Tile-ball direction trails tech demo.
 - Amiga 1200 port (core should compile with a 68k compiler; renderer built separately).

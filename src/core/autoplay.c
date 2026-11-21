@@ -23,6 +23,49 @@ static uint8_t cheapest_affordable(const Run *r, const World *w)
     return best;
 }
 
+uint8_t autoplay_meta(Meta *m)
+{
+    BigNum price, best_price;
+    uint8_t n = 0, i, best;
+
+    for (;;) {                                   /* prestige shop */
+        best = 0xFFu;
+        for (i = 0; i < PU_COUNT; i++) {
+            if (meta_upgrade_maxed(m, i)) continue;
+            meta_upgrade_price(m, i, &price);
+            if (bn_cmp(&price, &m->pp) <= 0 && (best == 0xFFu || bn_cmp(&price, &best_price) < 0)) {
+                best = i;
+                best_price = price;
+            }
+        }
+        if (best == 0xFFu || !meta_buy_upgrade(m, best)) break;
+        n++;
+    }
+    for (;;) {                                   /* diamond shop */
+        best = 0xFFu;
+        for (i = 0; i < BALL_TYPES; i++) {       /* unlocks first */
+            if ((m->unlocked >> i) & 1u) continue;
+            meta_unlock_price(i, &price);
+            if (best == 0xFFu || bn_cmp(&price, &best_price) < 0) { best = i; best_price = price; }
+        }
+        if (best != 0xFFu) {
+            if (!meta_buy_unlock(m, best)) break;    /* can't afford the next type yet: save up */
+            n++;
+            continue;
+        }
+        for (i = 0; i < BALL_TYPES; i++) {       /* then stars */
+            meta_star_price(m, i, &price);
+            if (bn_cmp(&price, &m->diamonds) <= 0 && (best == 0xFFu || bn_cmp(&price, &best_price) < 0)) {
+                best = i;
+                best_price = price;
+            }
+        }
+        if (best == 0xFFu || !meta_buy_star(m, best)) break;
+        n++;
+    }
+    return n;
+}
+
 uint8_t autoplay_step(Run *r, World *w, uint8_t max_buys)
 {
     uint8_t n = 0, opt;

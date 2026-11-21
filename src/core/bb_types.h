@@ -11,6 +11,7 @@
 #ifndef BB_TYPES_H
 #define BB_TYPES_H
 
+#include <stddef.h>   /* NULL: SDCC doesn't get it from anywhere else */
 #include <stdint.h>
 #include <stdbool.h>
 

@@ -39,10 +39,29 @@ static const uint16_t reward0[BRICK_SIZES] = { 1u, 2u, 5u };
  * starting values (an integer reward of 1 * 1.12 would truncate back to 1
  * every stage, forever). Display with econ_format().
  */
-static void fixed(BigNum *out, uint32_t whole)
+void econ_fixed(BigNum *out, uint32_t whole)
 {
     bn_from_u32(out, whole);
     bn_shl(out, out, ECON_FRAC_BITS);
+}
+#define fixed econ_fixed
+
+void econ_mul_fixed(BigNum *r, const BigNum *a, const BigNum *b)
+{
+    bn_mul(r, a, b);
+    bn_shr(r, r, ECON_FRAC_BITS);
+}
+
+void econ_mods_default(RunMods *m)
+{
+    uint8_t t;
+    for (t = 0; t < BALL_TYPES; t++) econ_fixed(&m->power_mult[t], 1u);
+    econ_fixed(&m->cash_mult, 1u);
+    m->ball_cap = OWNED_MAX;
+    m->unlocked = (uint8_t)((1u << BALL_TYPES) - 1u);
+    m->start_stage = 1;
+    m->start_balls = 1;
+    m->bulk = 3;
 }
 
 void econ_format(char *out, const BigNum *a)
@@ -59,11 +78,12 @@ uint8_t econ_speed_for(uint8_t type, uint8_t level)
 }
 
 /* price after n steps of growth from p0: p0 * g^n, truncated at each step */
-static void grown(BigNum *out, uint16_t p0, uint16_t g, uint16_t n)
+void econ_grown(BigNum *out, uint16_t p0, uint16_t g, uint16_t n)
 {
     fixed(out, p0);
     while (n--) bn_mul_q12(out, out, g);
 }
+#define grown econ_grown
 
 static void calc_power(Run *r, uint8_t t)
 {
@@ -71,6 +91,13 @@ static void calc_power(Run *r, uint8_t t)
     /* base * (level + 1) * 2^(level / 10): linear, doubling every 10 levels */
     fixed(&r->power[t], (uint32_t)base_power[t] * (uint32_t)(lv + 1u));
     bn_shl(&r->power[t], &r->power[t], (uint16_t)(lv / 10u));
+    econ_mul_fixed(&r->power[t], &r->power[t], &r->mods.power_mult[t]);   /* prestige/stars */
+}
+
+static void calc_paid(Run *r)
+{
+    uint8_t s;
+    for (s = 0; s < BRICK_SIZES; s++) econ_mul_fixed(&r->reward_paid[s], &r->reward[s], &r->mods.cash_mult);
 }
 
 /* Pushes speed and damage-per-hit for type t into the world. */
@@ -96,6 +123,7 @@ static void calc_stage(Run *r)
         grown(&r->hp[s], hp0[s], HP_GROWTH, (uint16_t)(r->stage - 1u));
         grown(&r->reward[s], reward0[s], REWARD_GROWTH, (uint16_t)(r->stage - 1u));
     }
+    calc_paid(r);
 }
 
 void econ_refresh(Run *r, World *w)
@@ -112,12 +140,18 @@ void econ_refresh(Run *r, World *w)
     push_all(r, w);
 }
 
-void econ_new_run(Run *r, World *w)
+void econ_new_run(Run *r, World *w, const RunMods *mods)
 {
     uint8_t t, k;
 
+    if (mods) r->mods = *mods;
+    else econ_mods_default(&r->mods);
+    if (r->mods.ball_cap > OWNED_MAX) r->mods.ball_cap = OWNED_MAX;
+    if (r->mods.start_balls == 0u) r->mods.start_balls = 1;
+    if (r->mods.start_stage == 0u) r->mods.start_stage = 1;
+
     bn_zero(&r->cash);
-    r->stage = 1;
+    r->stage = r->mods.start_stage;
     for (t = 0; t < BALL_TYPES; t++) {
         r->bought[t] = 0;
         for (k = 0; k < UPG_KINDS; k++) r->level[t][k] = 0;
@@ -126,9 +160,10 @@ void econ_new_run(Run *r, World *w)
     r->bricks_destroyed = 0;
 
     world_clear_balls(w);
-    level_load_stage(&w->field, 1u);
+    level_load_stage(&w->field, r->stage);
+    world_new_stage(w);
     econ_refresh(r, w);
-    (void)world_add_ball(w, BALL_BASIC);     /* the free one */
+    world_set_owned(w, BALL_BASIC, r->mods.start_balls);   /* the free one(s) */
 }
 
 void econ_collect(Run *r, World *w)
@@ -144,9 +179,9 @@ void econ_collect(Run *r, World *w)
         if (n == 0u) continue;
         r->bricks_destroyed += kills[s];
         if (n == 1u) {
-            bn_add(&r->cash, &r->cash, &r->reward[s]);
+            bn_add(&r->cash, &r->cash, &r->reward_paid[s]);
         } else {
-            bn_mul_u16(&earned, &r->reward[s], n);
+            bn_mul_u16(&earned, &r->reward_paid[s], n);
             bn_add(&r->cash, &r->cash, &earned);
         }
     }
@@ -165,6 +200,7 @@ void econ_next_stage(Run *r, World *w)
         bn_mul_q12(&r->hp[s], &r->hp[s], HP_GROWTH);
         bn_mul_q12(&r->reward[s], &r->reward[s], REWARD_GROWTH);
     }
+    calc_paid(r);
     push_all(r, w);
 }
 
@@ -178,7 +214,9 @@ static uint16_t total_owned(const World *w)
 
 bool econ_can_buy_ball(const Run *r, const World *w, uint8_t type)
 {
-    return total_owned(w) < OWNED_MAX && bn_cmp(&r->cash, &r->ball_price[type]) >= 0;
+    return ((r->mods.unlocked >> type) & 1u)
+        && total_owned(w) < r->mods.ball_cap
+        && bn_cmp(&r->cash, &r->ball_price[type]) >= 0;
 }
 
 bool econ_buy_ball(Run *r, World *w, uint8_t type)
@@ -201,7 +239,9 @@ bool econ_upgrade_maxed(const Run *r, uint8_t type, uint8_t kind)
 
 bool econ_can_buy_upgrade(const Run *r, uint8_t type, uint8_t kind)
 {
-    return !econ_upgrade_maxed(r, type, kind) && bn_cmp(&r->cash, &r->upg_price[type][kind]) >= 0;
+    return ((r->mods.unlocked >> type) & 1u)
+        && !econ_upgrade_maxed(r, type, kind)
+        && bn_cmp(&r->cash, &r->upg_price[type][kind]) >= 0;
 }
 
 bool econ_buy_upgrade(Run *r, World *w, uint8_t type, uint8_t kind)

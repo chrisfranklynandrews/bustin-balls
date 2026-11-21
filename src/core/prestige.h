@@ -1,0 +1,80 @@
+/*
+ * prestige.h - permanent progress across runs (design.md §1 "Prestige").
+ *
+ * Prestiging (from stage PRESTIGE_MIN_STAGE) ends the run and pays prestige
+ * points (PP) based on the stage reached. PP buy global upgrades in the
+ * prestige shop. Diamonds, collected from diamond bricks during runs and
+ * banked immediately, unlock ball types and buy per-type stars.
+ * Everything here survives prestige; the next run starts with RunMods built
+ * from it (meta_mods).
+ */
+#ifndef BB_PRESTIGE_H
+#define BB_PRESTIGE_H
+
+#include "economy.h"
+
+#define PRESTIGE_MIN_STAGE 25u
+
+/* Prestige shop */
+enum {
+    PU_DAMAGE = 0,      /* x1.25 all damage per level */
+    PU_CASH,            /* x1.25 cash per level */
+    PU_HEADSTART,       /* start at stage 1 + 5 per level */
+    PU_START_BALLS,     /* +2 free Basic balls per level */
+    PU_CAPACITY,        /* ball cap 50, +25 per level (max 256) */
+    PU_BULK,            /* x10, x20, MAX buying (3 levels) */
+    PU_COUNT
+};
+
+#define BALL_CAP_START 50u
+#define BALL_CAP_STEP  25u
+
+typedef struct {
+    BigNum   pp;                    /* unspent prestige points (fixed point) */
+    BigNum   diamonds;              /* unspent diamonds (fixed point) */
+    uint8_t  level[PU_COUNT];
+    uint8_t  stars[BALL_TYPES];
+    uint8_t  unlocked;              /* bit per ball type; Basic always */
+    uint16_t prestiges;             /* runs completed */
+    uint16_t best_stage;
+} Meta;
+
+void     meta_init(Meta *m);
+
+/*
+ * PP for ending a run at `stage` (fixed point): 1.1^(stage - 25), 0 below
+ * PRESTIGE_MIN_STAGE. Exponential on purpose: PP per minute keeps rising
+ * until a stage takes ~10% of the run so far, which puts the natural
+ * prestige point at the wall (15-30 min in run 1). A quadratic formula made
+ * very short runs optimal ("prestige spam", Phase 5 bot).
+ */
+void     prestige_points(uint16_t stage, BigNum *out);
+
+/* Run modifiers for the next run. */
+void     meta_mods(const Meta *m, RunMods *out);
+/* Starts a run with the current permanent bonuses. */
+void     meta_start_run(const Meta *m, Run *r, World *w);
+/* Moves diamonds collected in the run into the bank (call after econ_collect). */
+void     meta_bank(Meta *m, Run *r);
+/* Re-applies permanent bonuses to the run in progress (e.g. after a diamond
+   unlock mid-run). Slow: big-number maths. */
+void     meta_reapply(const Meta *m, Run *r, World *w);
+
+bool     meta_can_prestige(const Run *r);
+/* Ends the run: banks PP and diamonds, then starts a new run. */
+void     meta_prestige(Meta *m, Run *r, World *w);
+
+/* Prestige shop */
+bool     meta_upgrade_maxed(const Meta *m, uint8_t pu);
+void     meta_upgrade_price(const Meta *m, uint8_t pu, BigNum *out);
+bool     meta_buy_upgrade(Meta *m, uint8_t pu);
+
+/* Diamond shop */
+void     meta_unlock_price(uint8_t type, BigNum *out);
+bool     meta_buy_unlock(Meta *m, uint8_t type);
+void     meta_star_price(const Meta *m, uint8_t type, BigNum *out);
+bool     meta_buy_star(Meta *m, uint8_t type);
+
+uint16_t meta_checksum(const Meta *m);
+
+#endif

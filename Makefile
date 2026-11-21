@@ -34,7 +34,7 @@ MAKESMS    := $(DEVKITSMS)/tools/makesms/Windows/makesms.exe
 
 # ---- sources -----------------------------------------------------------
 CORE_SRC   := $(wildcard src/core/*.c)
-TEST_SRC   := tests/test_main.c tests/testfw.c tests/test_core.c tests/test_bignum.c tests/test_sim.c tests/test_economy.c
+TEST_SRC   := tests/test_main.c tests/testfw.c tests/test_core.c tests/test_bignum.c tests/test_sim.c tests/test_economy.c tests/test_prestige.c
 # PC-only tests (need 64/128-bit reference maths)
 PC_TEST_SRC := $(wildcard tests/pc/*.c)
 INC        := -Isrc/core -Itests
@@ -122,8 +122,12 @@ $(BUILD)/z80test/%.rel: %.c src/core/*.h tests/*.h
 	@mkdir -p $(@D)
 	$(SDCC) $(Z80_CFLAGS) -c $< -o $@
 
+# Data at 0xC000 (as on SMS) leaves 0x0200-0xBFFF for code. The linker does
+# NOT complain if code runs into data - the program just hangs - so
+# check-map fails the build if the code segment ends past the data start.
 $(BUILD)/z80test/test_core.ihx: $(Z80T_OBJ)
-	$(SDCC) -mz80 $^ -o $@
+	$(SDCC) -mz80 --data-loc 0xC000 $^ -o $@
+	@sh tools/check-map.sh $(BUILD)/z80test/test_core.map
 
 z80-test: $(BUILD)/z80test/test_core.ihx
 	@echo "== core tests (Z80/sdcc under ucsim)"
@@ -174,6 +178,7 @@ $(BUILD)/sms/%.rel: %.c src/core/*.h src/sms/*.h
 
 $(BUILD)/sms/ballbreaker.ihx: $(SMS_OBJ) $(SMSLIB_LIB)
 	$(SDCC) -mz80 --no-std-crt0 --data-loc 0xC000 -o $@ $(CRT0_SMS) $(SMS_OBJ) $(SMSLIB_LIB)
+	@sh tools/check-map.sh $(BUILD)/sms/ballbreaker.map 8000
 
 $(BUILD)/sms/ballbreaker.sms: $(BUILD)/sms/ballbreaker.ihx
 	$(MAKESMS) $< $@

@@ -42,7 +42,11 @@ VS Code: `Ctrl+Shift+B` builds; tasks are in `.vscode/tasks.json`.
 
 Emulicious keys (defaults on this setup): **A** = Button 1, **S** = Button 2, arrow keys = D-pad.
 
-Current ROM (debug build): Button 1 adds a ball, Button 2 removes one, Up/Down add/remove 10, Pause toggles the CPU profiler band (blue = simulation, red = drawing; a band at the top of the screen means the work ran past vblank).
+Current ROM (debug build, no real UI yet):
+- Button 1: buy the cheapest affordable thing. Button 2: toggle the auto-buy bot (debug only; not a game feature).
+- Up: cheat, +10 free balls. Down: prestige now (stage 25+), and the bot spends PP and diamonds.
+- Pause: CPU profiler band (blue = simulation, red = drawing; a band at the top of the screen means the work ran past vblank).
+- HUD: cash, stage, owned/real balls, PP, diamonds, run number.
 
 ## Layout
 

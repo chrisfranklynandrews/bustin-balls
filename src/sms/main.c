@@ -3,7 +3,8 @@
  *
  *   Button 1: buy the cheapest affordable thing (one purchase)
  *   Button 2: toggle auto-buy (the greedy bot, on by default)
- *   Up/Down:  debug cheat - add/remove 10 free balls
+ *   Up:       debug cheat - 10 free balls (unlocked types)
+ *   Down:     debug - prestige now (stage 25+); the bot spends PP and diamonds
  *   Pause:    toggle the CPU profiler band
  * Up to MAX_BALLS owned balls are all real; beyond that MAX_BALLS stay real
  * and the rest become hidden hits (Phase 3).
@@ -28,6 +29,7 @@
 
 static World w;
 static Run run;
+static Meta meta;
 static bool profiler = true;
 static bool autobuy = true;
 static uint16_t sim_ticks;
@@ -128,26 +130,37 @@ static void print_u16(uint8_t x, uint8_t y, uint16_t v)
     SMS_printatXY(x, y, buf);
 }
 
-/* HUD layout (rows 21-22):  CASH  1.234e56   STAGE nnnnn
+/* Prints a big number at (x, y) padded to `width`, only if it changed since
+   last time (big-number formatting is slow). `shown` caches the last value. */
+static void print_bn(uint8_t x, uint8_t y, uint8_t width, const BigNum *v, BigNum *shown, bool force)
+{
+    char buf[BN_FMT_LEN + 1];
+    uint8_t i;
+
+    if (!force && bn_cmp(shown, v) == 0) return;
+    econ_format(buf, v);
+    for (i = 0; buf[i]; i++) { }
+    while (i < width && i < BN_FMT_LEN) buf[i++] = ' ';    /* pad over the old value */
+    buf[i] = '\0';
+    SMS_printatXY(x, y, buf);
+    *shown = *v;
+}
+
+/* HUD layout (rows 21-23):  CASH  1.234e56   STAGE nnnnn
                               OWNED nnnnn REAL  nnnnn  AUTO/MANUAL
-   Cash is only re-formatted when it changed (big-number formatting is slow). */
+                              PP 1.234e56  DIA nnnnnn   RUN nnnnn  */
 static void draw_hud(void)
 {
-    static BigNum shown;
+    static BigNum shown_cash, shown_pp, shown_dia;
     static bool first = true;
-    char buf[BN_FMT_LEN + 1];
-    uint8_t t, i;
+    uint8_t t;
     uint16_t owned = 0;
 
-    if (first || bn_cmp(&shown, &run.cash) != 0) {
-        econ_format(buf, &run.cash);
-        for (i = 0; buf[i]; i++) { }
-        while (i < BN_FMT_LEN) buf[i++] = ' ';        /* pad over the old value */
-        buf[i] = '\0';
-        SMS_printatXY(6, HUD_Y, buf);
-        shown = run.cash;
-        first = false;
-    }
+    print_bn(6, HUD_Y, BN_FMT_LEN, &run.cash, &shown_cash, first);
+    print_bn(3, HUD_Y + 2u, 10, &meta.pp, &shown_pp, first);
+    print_bn(18, HUD_Y + 2u, 6, &meta.diamonds, &shown_dia, first);
+    first = false;
+    print_u16(27, HUD_Y + 2u, (uint16_t)(meta.prestiges + 1u));
     for (t = 0; t < BALL_TYPES; t++) owned = (uint16_t)(owned + w.owned[t]);
     print_u16(25, HUD_Y, run.stage);
     print_u16(6, HUD_Y + 1u, owned);
@@ -155,32 +168,36 @@ static void draw_hud(void)
     SMS_printatXY(24, HUD_Y + 1u, autobuy ? "  AUTO" : "MANUAL");
 }
 
-/* Debug cheats (Up/Down): free balls, cycling through the types; removing
-   walks the cycle backwards, so add-then-remove gets back to the same mix. */
+/* Debug cheat (Up): free balls, cycling through the unlocked types. */
 static uint8_t next_type = 0;
 
 static void add_ball(void)
 {
-    if (world_add_ball(&w, next_type)) next_type = (uint8_t)((next_type + 1u) % BALL_TYPES);
-}
-
-static void remove_ball(void)
-{
     uint8_t n;
-
     for (n = 0; n < BALL_TYPES; n++) {
-        next_type = (uint8_t)((next_type + BALL_TYPES - 1u) % BALL_TYPES);
-        if (w.owned[next_type]) {
-            world_set_owned(&w, next_type, (uint16_t)(w.owned[next_type] - 1u));
+        uint8_t t = next_type;
+        next_type = (uint8_t)((next_type + 1u) % BALL_TYPES);
+        if ((meta.unlocked >> t) & 1u) {
+            (void)world_add_ball(&w, t);
             return;
         }
     }
 }
 
+/* Debug (Down): prestige now if allowed, let the bot spend PP and diamonds. */
+static void debug_prestige(void)
+{
+    if (!meta_can_prestige(&run)) return;
+    meta_prestige(&meta, &run, &w);
+    (void)autoplay_meta(&meta);
+    meta_reapply(&meta, &run, &w);
+}
+
 static void setup_world(void)
 {
     world_init(&w, 1u);
-    econ_new_run(&run, &w);
+    meta_init(&meta);
+    meta_start_run(&meta, &run, &w);
 }
 
 void main(void)
@@ -197,7 +214,9 @@ void main(void)
     SMS_printatXY(19, HUD_Y, "STAGE");
     SMS_printatXY(0, HUD_Y + 1u, "OWNED");
     SMS_printatXY(12, HUD_Y + 1u, "REAL");
-    SMS_printatXY(0, HUD_Y + 2u, "1:BUY 2:AUTO U/D:CHEAT P:CPU");
+    SMS_printatXY(0, HUD_Y + 2u, "PP");
+    SMS_printatXY(14, HUD_Y + 2u, "DIA");
+    SMS_printatXY(24, HUD_Y + 2u, "RUN");
     draw_all();
 
     for (;;) {
@@ -213,7 +232,10 @@ void main(void)
             world_step(&w);
             ticked = true;
             sim_ticks++;
-            if (sim_ticks % 10u == 0u) econ_collect(&run, &w);      /* 5x per second */
+            if (sim_ticks % 10u == 0u) {                           /* 5x per second */
+                econ_collect(&run, &w);
+                meta_bank(&meta, &run);
+            }
             if (autobuy && sim_ticks % SIM_HZ == 0u) (void)autoplay_step(&run, &w, 4u);
         }
         if (w.field.alive == 0u) econ_next_stage(&run, &w);
@@ -233,13 +255,11 @@ void main(void)
         keys = SMS_getKeysPressed();
         if (keys & PORT_A_KEY_1) (void)autoplay_step(&run, &w, 1u);   /* buy the cheapest thing */
         if (keys & PORT_A_KEY_2) autobuy = !autobuy;
-        if (keys & (PORT_A_KEY_UP | PORT_A_KEY_DOWN)) {
+        if (keys & PORT_A_KEY_UP) {
             uint8_t k;
-            for (k = 0; k < 10u; k++) {
-                if (keys & PORT_A_KEY_UP) add_ball();
-                else remove_ball();
-            }
+            for (k = 0; k < 10u; k++) add_ball();
         }
+        if (keys & PORT_A_KEY_DOWN) debug_prestige();
         if (SMS_queryPauseRequested()) {
             SMS_resetPauseRequest();
             profiler = !profiler;
