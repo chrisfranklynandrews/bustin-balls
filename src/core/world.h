@@ -23,7 +23,16 @@ typedef struct {
     int16_t vx, vy;   /* units per tick */
     uint8_t type;
     uint8_t ang;      /* 0..BALL_ANGLES-1 */
+    uint8_t tgt;      /* Seeking: brick it's steering for, BRICK_NONE if none */
 } Ball;
+
+/*
+ * Seeking balls (design.md section 2): steer for a target brick (a random
+ * live one, kept until it breaks). On every wall bounce, and every
+ * SEEK_PERIOD ticks in flight, the ball turns to whichever of its 8 angles
+ * points closest at the target. Power of two.
+ */
+#define SEEK_PERIOD 64u
 
 /*
  * Owned vs simulated balls (design.md §2):
@@ -66,6 +75,12 @@ typedef struct {
     uint32_t agg_hits;                        /* hidden hits */
     uint32_t agg_missed;                      /* hidden hits whose rays found nothing */
 } World;
+
+/* Internal to the core (world.c, seek.c): cos/sin * 128 of the 8 angles, and
+   setting a ball's velocity from its angle, type speed and direction signs. */
+extern const uint8_t ang_cos[BALL_ANGLES];
+extern const uint8_t ang_sin[BALL_ANGLES];
+void world_set_velocity(World *w, Ball *b, bool neg_x, bool neg_y);
 
 /* Default base speeds (units per tick). Provisional, to be tuned. */
 extern const uint8_t ball_base_speed[BALL_TYPES];

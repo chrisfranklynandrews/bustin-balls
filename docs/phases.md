@@ -26,7 +26,7 @@ Each phase has an **exit check** — don't move on until it passes.
 - ✅ Fixed-point positions/velocities: 256 units per cell (8.8); 32×20-cell field; 50 sim ticks/s (`src/core/config.h`).
 - ✅ Brick grid with 1×1, 2×1, 2×2 bricks; **HP as a 16-bit fraction** of full HP; `hp_units_per_hit()` converts big-number damage (`src/core/field.c`).
 - ✅ Ball movement, wall and brick collisions (leading-edge cell, X then Y), damage, destruction, dirty-brick queue for renderers (`src/core/world.c`).
-- ✅ Poison status (green outline, ×1.5 damage placeholder). ⚠️ Seeking implemented but ineffective, redesign is open (design.md §2).
+- ✅ Poison status (green outline, ×1.5 damage placeholder). Seeking was ineffective here; redesigned in Phase 7 (design.md §2).
 - ✅ Headless `pc-sim`: `ballbreaker-sim -t <seconds> -b basic,heavy,poison,seeking` reports hits, stage times, the last-brick share and kills.
 - ✅ Cross-check test (seeded 1,500-tick run, PC == Z80) and ball step in `make z80-bench`: ~2,500 T per ball.
 - ✅ **SMS**: generated brick tiles (size colour, damage shade, poison/cash outlines), 4×4 ball sprites, HUD, Button 1 adds a ball, Button 2 toggles a colour-band CPU profiler.
@@ -100,7 +100,7 @@ Not needed: the SMS build runs fast enough in Emulicious to play and judge the g
 - ✅ Input, shop interaction, pause menu (the NMI only sets a flag; the menu runs in the main loop).
 - ✅ Playtest decisions: ball prices keep growing per purchase; **BALL−** sells a ball for half of what the last one cost, and the price steps back (design.md §1). Tested on PC and Z80 across the price checkpoints.
 
-**Exit:** a playable SMS build with the full run loop. ✅ Played by the user in Emulicious with no cheats: fresh start, run shop (including BALL−), the wall, prestige and shopping between runs, diamond unlocks, a longer second run. One known gap: Seeking balls still don't help (design.md §2), so unlocking them is a poor buy until that's fixed.
+**Exit:** a playable SMS build with the full run loop. ✅ Played by the user in Emulicious with no cheats: fresh start, run shop (including BALL−), the wall, prestige and shopping between runs, diamond unlocks, a longer second run. The known gap is now closed: Seeking balls steer for a target brick and get about 2.4× Basic's hits per ball (design.md §2 "Seeking rule").
 
 ## Phase 8 — Saving
 - SRAM via devkitSMS mapper, two save slots + checksums, autosave triggers.

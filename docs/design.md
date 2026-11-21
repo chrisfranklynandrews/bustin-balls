@@ -101,7 +101,22 @@ HUD short names: **BAS**, **HVY**, **PSN**, **SEK**. The side HUD has room for a
 | Basic | None | Free first ball. Cheap. |
 | Heavy | High power, slower | |
 | Poison | **Weakens** the brick: later hits from *any* ball do more damage. The brick gets a green outline. | **Not** damage-over-time (DoT feels bad when screens clear fast). Just a flag/counter on the brick. |
-| Seeking | Steers toward bricks | Must be cheap on Z80: aim at a target cell that's recalculated rarely, not a nearest-brick search every frame. **Phase 2 version (flip direction signs toward a random live brick on wall bounces) doesn't work:** about 15% fewer hits than Basic and worse on the last bricks. **Open:** a real steering rule, e.g. re-aim at a target every N ticks by picking the closest of the 8 angles. |
+| Seeking | Steers toward bricks | **Built (Phase 7), see "Seeking rule" below.** |
+
+### Seeking rule — Built (Phase 7, `src/core/seek.c`)
+Each Seeking ball has a target brick: a random live one, kept until it breaks. On every wall bounce, and every `SEEK_PERIOD` (64) ticks in flight, it turns to whichever of its 8 angles points closest at the target's centre (minimum cross product over the 8 angles, 16-bit maths). Its speed doesn't change. The re-aims are staggered by ball index, so Seeking balls don't all re-aim on the same tick. On SMS the code lives in bank 1, since it runs rarely: each call is about 4k T, a few times per second per ball.
+
+Measured with `ballbreaker-sim`, 16 seeds × 600 s, 4 balls of one type, equal damage per hit:
+
+| Rule | Hits/s per ball | vs Basic | Last 5 bricks' share of time |
+|---|---|---|---|
+| Basic | 0.75 | 1.0× | 14% |
+| Old rule (flip signs toward a random brick on wall bounces) | 0.78 | 1.0× | 27% |
+| Re-aim on wall bounces only | 1.30 | 1.7× | 11% |
+| **+ every 64 ticks (chosen)** | **1.78** | **2.4×** | **10%** |
+| + every 16 ticks | 4.23 | 5.6× | 10% |
+
+Short periods turn the ball into a drill: it bounces off a brick, re-aims straight back, and hits it again. 64 ticks makes Seeking the strongest ball per ball (about 8.9 damage/s against Heavy's ~6 and Basic's 3, base power × hits), in line with being the dearest to buy (800) and unlock (150 diamonds). It also fixes the last-brick problem for players who own Seeking balls. The multi-run bot barely changes (stage 190 after 10 runs, was 186), because the greedy bot buys few Seeking balls at 800. **To check in play:** whether Seeking at 64 feels right for its price. `SEEK_PERIOD` (`world.h`) and `ball_price0` (`economy.c`) are the knobs.
 
 ### Ball count cap — Decided
 At most **256 owned balls in total** (probably fewer — the incremental curve should push players to prestige well before then). Counts fit in a byte or two per type.
@@ -264,7 +279,7 @@ Costs we accept:
 **Built (Phase 7 placeholder art):** the panel shows CASH, STAGE, PP, DIA, BALLS owned/cap, one row per type (ball icon, short name, count, `--` while locked) and RUN, with a debug AUTO/MAN plus real-ball count on the last row. Font and icons are drawn with palette 1. The ball icon is the sprite tile drawn as a background tile, since background tiles can use tiles 256+. The profiler band now shows only in the playfield, which uses palette 0.
 - **Controls — Decided (Phase 7, user).** Pause is a button on the console, not the pad, so the frequent purchases stay on the pad:
   - **Run shop in the side panel** (`src/sms/panel.c`): Up/Down picks a ball type (corner marks on its icon), Left/Right picks BALL+ / BALL− / SPD / POW, Button 1 buys or sells (hold to repeat), Button 2 cycles the bulk amount once it's unlocked. The panel shows the level and the price, greyed out when unaffordable, the refund for BALL− with a leading `+` (`+7.20K`), or LOCKED / FULL / MAX / NONE. Selling is always one ball at a time, whatever the bulk amount, so MAX can't sell a whole type by accident. Bulk buys go one purchase per frame, so a MAX buy never stalls the game.
-  - **Pause menu** (`src/sms/menu.c`) over the playfield, with four pages chosen by Left/Right: PRESTIGE, UPGRADES (PP shop), DIAMONDS (unlocks and stars) and DEBUG (auto-buy, profiler, free balls). Up/Down picks an item, Button 1 buys, and prestiging needs a second press to confirm. Button 2 or Pause closes the menu.
+  - **Pause menu** (`src/sms/menu.c`) over the playfield, with four pages chosen by Left/Right: PRESTIGE, UPGRADES (PP shop), DIAMONDS (unlocks and stars) and DEBUG (auto-buy, profiler, +10 free balls, cash ×10 (+100 so it works from zero), +100 diamonds). Up/Down picks an item, Button 1 buys, and prestiging needs a second press to confirm. Button 2 or Pause closes the menu.
   - **The game keeps running while the menu is open** (user decision: it's an idle game), with the balls hidden. The exception is between runs: after a prestige nothing runs until the menu closes and the next run starts.
   - The menu draws 3 rows per frame and formats at most one big number per frame, so opening it never stalls the game.
 - The Pause button raises an NMI; SMSlib turns it into a flag that the main loop polls, so the menu never runs inside the interrupt.
@@ -322,8 +337,7 @@ void game_prestige(GameState *g);
 - Contents and prices of the prestige shop and the diamond shop.
 - Contents of the prestige upgrade tree; formula for prestige points.
 - Exact ball-type stats, prices and growth rates (to tune with the headless sim).
-- Last-brick problem: is extra end-of-stage help needed beyond Seeking balls? (Measured at about 17% of play time; see §1.)
-- A Seeking rule that actually helps (see §2).
+- Last-brick problem: is extra end-of-stage help needed beyond Seeking balls? (Measured at about 17% of play time; see §1. Seeking now brings it to about 10% for players who own Seeking balls, §2.)
 - Ball pacing: about 0.6 hits per second per ball on the test layout feels slow for an idle game. Balls spend much of their time crossing the empty lower half. Tune speeds and layouts once there's an economy.
 
 ## 10. Parked

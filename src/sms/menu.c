@@ -27,7 +27,9 @@
 #define STAR_LIMIT 255u
 
 enum { PG_PRESTIGE = 0, PG_UPGRADES, PG_DIAMONDS, PG_DEBUG, PAGES };
-enum { DBG_AUTOBUY = 0, DBG_PROFILER, DBG_BALLS, DBG_ITEMS };
+enum { DBG_AUTOBUY = 0, DBG_PROFILER, DBG_BALLS, DBG_CASH, DBG_DIAMONDS, DBG_ITEMS };
+/* Debug page info rows, below the items. */
+#define ROW_DBG_INFO (ROW_ITEMS + DBG_ITEMS + 1u)
 
 static const char * const page_title[PAGES] = { "PRESTIGE", "UPGRADES", "DIAMONDS", "DEBUG" };
 static const uint8_t page_items[PAGES] = { 1u, PU_COUNT, BALL_TYPES, DBG_ITEMS };
@@ -270,6 +272,15 @@ static void row_diamonds(uint8_t y)
     }
 }
 
+/* Debug: +100 to a fixed-point economy value (cash or diamonds). */
+static void debug_add(BigNum *v)
+{
+    BigNum hundred;
+
+    econ_fixed(&hundred, 100u);
+    bn_add(v, v, &hundred);
+}
+
 static void row_debug(uint8_t y)
 {
     switch (y) {
@@ -287,11 +298,19 @@ static void row_debug(uint8_t y)
         rb_cursor(DBG_BALLS);
         rb_text(1, "+10 FREE BALLS", between ? TEXT_DIM : TEXT_NORMAL);
         break;
-    case 8:
+    case ROW_ITEMS + DBG_CASH:
+        rb_cursor(DBG_CASH);
+        rb_text(1, "CASH X10", between ? TEXT_DIM : TEXT_NORMAL);
+        break;
+    case ROW_ITEMS + DBG_DIAMONDS:
+        rb_cursor(DBG_DIAMONDS);
+        rb_text(1, "+100 DIAMONDS", TEXT_NORMAL);
+        break;
+    case ROW_DBG_INFO:
         rb_text(1, "REAL BALLS", TEXT_NORMAL);
         rb_u16_right(PRICE_X, PRICE_W, w.nballs, TEXT_NORMAL);
         break;
-    case 9:
+    case ROW_DBG_INFO + 1u:
         rb_text(1, "OWNED BALLS", TEXT_NORMAL);
         rb_u16_right(PRICE_X, PRICE_W, game_owned_total(), TEXT_NORMAL);
         break;
@@ -407,11 +426,19 @@ static void activate(void)
         else if (cursor == DBG_PROFILER) {
             profiler = !profiler;
             if (!profiler) gfx_profile_colour(RGB(0, 0, 0));
-        } else if (!between) {
+        } else if (cursor == DBG_DIAMONDS) {
+            debug_add(&meta.diamonds);
+        } else if (between) {
+            /* no run to add to */
+        } else if (cursor == DBG_CASH) {
+            /* x10, plus 100 so it also works from zero */
+            bn_mul_u16(&run.cash, &run.cash, 10u);
+            debug_add(&run.cash);
+        } else {
             game_add_free_balls(10u);
-            panel_shop_dirty();
-            rows_dirty |= (uint32_t)3u << 8;
+            rows_dirty |= (uint32_t)3u << ROW_DBG_INFO;
         }
+        panel_shop_dirty();
         rows_dirty |= (uint32_t)1u << (ROW_ITEMS + cursor);
         return;
     }
@@ -429,7 +456,7 @@ static void refresh_live(void)
     } else if (page == PG_DIAMONDS) {
         slot_stale |= BIT(SLOT_BALANCE);            /* diamonds bank during the run */
     } else if (page == PG_DEBUG) {
-        rows_dirty |= (uint32_t)3u << 8;
+        rows_dirty |= (uint32_t)3u << ROW_DBG_INFO;
     }
 }
 

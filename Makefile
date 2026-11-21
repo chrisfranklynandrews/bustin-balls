@@ -175,7 +175,7 @@ $(SMSLIB_LIB): $(SMSLIB_OBJ)
 # is always mapped; these modules live in code banks paged into slot 1
 # (0x4000-0x7FFF) by SDCC's __banked call trampolines. Hot per-frame code
 # stays in bank 0. Their public functions are marked BB_BANKED (bb_types.h).
-SMS_BANK1_SRC := src/core/bignum.c src/core/economy.c src/core/prestige.c src/core/levels.c src/core/autoplay.c
+SMS_BANK1_SRC := src/core/bignum.c src/core/economy.c src/core/prestige.c src/core/levels.c src/core/autoplay.c src/core/seek.c
 SMS_BANK2_SRC := src/sms/menu.c src/sms/tiles.c
 SMS_BANKED_HDR := $(SMS_BANK1_SRC:.c=.h) $(SMS_BANK2_SRC:.c=.h)
 

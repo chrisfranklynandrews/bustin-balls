@@ -163,8 +163,8 @@ static void test_sim_crosscheck(void)
             world_new_stage(&w);
         }
     }
-    CHECK_EQ16(world_checksum(&w), 0x48BF);
-    CHECK_EQ32(w.hits, 214u);
+    CHECK_EQ16(world_checksum(&w), 0x8462);
+    CHECK_EQ32(w.hits, 338u);
     CHECK_EQ16(stages, 0);
 }
 
@@ -234,14 +234,43 @@ static void test_aggregate_crosscheck(void)
         world_step(&w);
         if (w.field.alive == 0u) { level_load_test(&w.field, (uint8_t)(++stages)); world_new_stage(&w); }
     }
-    CHECK_EQ16(world_checksum(&w), 0x434D);
-    CHECK_EQ32(w.hits, 152u);
-    CHECK_EQ32(w.agg_hits, 1355u);
+    CHECK_EQ16(world_checksum(&w), 0x36BA);
+    CHECK_EQ32(w.hits, 150u);
+    CHECK_EQ32(w.agg_hits, 1289u);
     CHECK_EQ16(stages, 2);
+}
+
+/* One Seeking ball, one small brick: it aims on its first tick and hits it
+   in about the straight-line time (6,165 units at 80 per tick = 78 ticks). */
+static void test_seek(void)
+{
+    Ball *b;
+    uint8_t s;
+    uint16_t i;
+
+    world_init(&w, 7u);
+    CHECK(field_add_brick(&w.field, 20u, 2u, BRICK_SMALL, 0u));
+    for (s = 0; s < BRICK_SIZES; s++) world_set_damage(&w, BALL_SEEKING, s, HP_FULL);
+    CHECK(world_add_ball(&w, BALL_SEEKING));
+    b = &w.balls[0];
+    b->x = (int16_t)(4 * CELL_UNITS + CELL_UNITS / 2);
+    b->y = (int16_t)(20 * CELL_UNITS + CELL_UNITS / 2);
+    b->vx = -80;                                       /* heading away from it */
+    b->vy = 40;
+
+    world_step(&w);                                    /* tick 0: re-aim */
+    CHECK_EQ16(b->tgt, 0);
+    CHECK_EQ16(b->ang, 4);                             /* dy/dx = 1.125 -> 48.4 deg -> 47 */
+    CHECK(b->vx > 0);
+    CHECK(b->vy < 0);
+    for (i = 1; i < 100u && w.field.alive; i++) world_step(&w);
+    CHECK_EQ16(w.field.alive, 0);
+    CHECK(i > 60u);                                    /* it travelled there, no shortcut */
 }
 
 void test_sim(void)
 {
+    test_seek();
     test_pool_allocation();
     test_aggregate_crosscheck();
     test_field_layout();
