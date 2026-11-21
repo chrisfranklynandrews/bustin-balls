@@ -1,10 +1,10 @@
 #include "world.h"
 
 const uint8_t ball_base_speed[BALL_TYPES] = {
-    64u,  /* Basic:   0.25 cell/tick = 12.5 cells/s (100 px/s on SMS) */
-    40u,  /* Heavy:   slower */
-    64u,  /* Poison */
-    52u,  /* Seeking */
+    96u,  /* Basic:   0.375 cell/tick = 18.75 cells/s (150 px/s on SMS) */
+    64u,  /* Heavy:   slower */
+    96u,  /* Poison */
+    80u,  /* Seeking */
 };
 
 /* cos/sin * 128 for 25, 31, 37, 43, 47, 53, 59, 65 degrees */

@@ -47,6 +47,10 @@ void    bn_mul(BigNum *r, const BigNum *a, const BigNum *b);
 void    bn_mul_u16(BigNum *r, const BigNum *a, uint16_t k);
 /* r = a * 2^k */
 void    bn_shl(BigNum *r, const BigNum *a, uint16_t k);
+/* r = a / 2^k (truncated) */
+void    bn_shr(BigNum *r, const BigNum *a, uint16_t k);
+/* r = a * q / 4096: multiply by a Q4.12 factor, e.g. growth 1.15 = 4710 */
+void    bn_mul_q12(BigNum *r, const BigNum *a, uint16_t q);
 /* floor(a / b), saturating to 0xFFFFFFFF (also for b == 0). Slow-ish: no per-hit use. */
 uint32_t bn_div_u32(const BigNum *a, const BigNum *b);
 /* r = 10^n (exact for n <= 13, otherwise truncated to 32 significant bits) */

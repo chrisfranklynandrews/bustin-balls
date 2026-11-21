@@ -39,7 +39,18 @@ Prestige answers "how strong is my run?"; diamonds answer "which ball types am I
 Upgrading Basic speed improves every Basic ball, including ones bought later. Buying balls vs. upgrading types are competing uses of currency. Rough priority players expect in the genre: **speed > quantity > power**.
 
 ### Purchase quantity — Provisional
-×1 at start; ×10, ×20, MAX unlocked through prestige. Bulk price must equal the sum of individual prices (geometric series), never `price × k`.
+×1 at start; ×10, ×20, MAX unlocked through prestige. Bulk price must equal the sum of individual prices (geometric series), never `price × k`. Implemented as repeated single purchases (`econ_buy_*_n`), so this holds by construction.
+
+### Economy mechanics — Decided (Phase 4, `src/core/economy.c`)
+- **Step-by-step prices:** `price(n+1) = price(n) × growth`, truncated. Cached prices updated after each purchase are bit-identical to a from-scratch recompute (after loading a save, or on the other platform). A test checks this.
+- **Fixed point:** every economy big number carries 16 fraction bits. Without them, small values never grow (a reward of 1 × 1.12 truncates back to 1 every stage); that was a real bug that created a fake wall in the first bot run.
+- **Per hit:** big-number power is converted into 16-bit "HP fraction per hit" only on stage change or upgrade.
+- **Rewards** are banked 5× per second from the kill counters (one big-number multiply per brick size).
+- **Speed upgrades** add 12.5% of base speed per level and max out at the physical cap (255 units per tick); Basic maxes at level 14. **Decided:** once a type's speed is capped, its speed upgrade can't be bought any more.
+- **Power** = base × (level + 1) × 2^(level/10): linear, doubling every 10 levels.
+- **Pacing target — Decided:** the first natural prestige point (the wall) at **15–30 minutes** into a run. Current curve: about 2 min per stage at 20 min, 3–4 min per stage at 30 min.
+- **Stage 1 layout — Decided:** a small first layout so the single starting ball clears it quickly and reliably: two full-width rows placed low (`level_load_stage`). Measured: compact central blocks and high rows are *slower* for one ball; width and short travel are what count. All 8 bot seeds clear stage 1 in under a minute.
+- **All numbers are placeholders** in one table at the top of `economy.c`. Tune them with `make pc-bot`: a greedy bot buys the cheapest affordable thing every second and prints stage, cash, balls and levels over hours of play.
 
 ---
 

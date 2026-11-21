@@ -34,7 +34,7 @@ MAKESMS    := $(DEVKITSMS)/tools/makesms/Windows/makesms.exe
 
 # ---- sources -----------------------------------------------------------
 CORE_SRC   := $(wildcard src/core/*.c)
-TEST_SRC   := tests/test_main.c tests/testfw.c tests/test_core.c tests/test_bignum.c tests/test_sim.c
+TEST_SRC   := tests/test_main.c tests/testfw.c tests/test_core.c tests/test_bignum.c tests/test_sim.c tests/test_economy.c
 # PC-only tests (need 64/128-bit reference maths)
 PC_TEST_SRC := $(wildcard tests/pc/*.c)
 INC        := -Isrc/core -Itests
@@ -51,8 +51,8 @@ PC_CORE_CFLAGS := $(PC_CFLAGS) -mgeneral-regs-only
 Z80_CFLAGS := -mz80 --std-c11 $(INC)
 SMS_CFLAGS := $(Z80_CFLAGS) -I$(SMSLIB_INC) -Isrc/sms --peep-file $(PEEP_RULES)
 
-.PHONY: all test lint pc-test z80-test z80-bench pc-sim pc-calib sms run clean
-all: test pc-sim sms
+.PHONY: all test lint pc-test z80-test z80-bench pc-sim pc-calib pc-bot sms run clean
+all: test pc-sim $(BUILD)/pc/ballbreaker-bot.exe sms
 
 test: lint pc-test z80-test
 
@@ -90,6 +90,13 @@ pc-test: $(BUILD)/pc/test_core.exe
 	@$<
 
 pc-sim: $(BUILD)/pc/ballbreaker-sim.exe
+
+# Economy balancing: the greedy bot plays whole runs (see src/pc/bot_main.c)
+$(BUILD)/pc/ballbreaker-bot.exe: $(PC_CORE_OBJ) $(BUILD)/pc/src/pc/bot_main.o
+	$(CC_PC) $^ -o $@
+
+pc-bot: $(BUILD)/pc/ballbreaker-bot.exe
+	@$<
 
 # Calibration build: same core, but room to simulate every owned ball for real.
 CALIB_CORE_OBJ := $(CORE_SRC:src/core/%.c=$(BUILD)/pc-calib/core/%.o)

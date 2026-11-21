@@ -114,6 +114,26 @@ static void test_mul(void)
     CHECK_BN(r, 0xFFFFFFFFuL, 0xFFFFu);
 }
 
+static void test_shr_q12(void)
+{
+    BigNum a, r, one = bn(1u);
+
+    bn_shl(&a, &one, 40u);
+    bn_shr(&r, &a, 8u);                       /* 2^32: normalised */
+    CHECK_BN(r, 0x80000000uL, 1u);
+    bn_shr(&r, &a, 9u);                       /* 2^31: back to exact */
+    CHECK_BN(r, 0x80000000uL, 0u);
+    bn_shr(&r, &a, 50u);                      /* below 1 truncates to 0 */
+    CHECK(bn_is_zero(&r));
+    a = bn(0x12345uL);
+    bn_shr(&r, &a, 4u);
+    CHECK_BN(r, 0x1234u, 0u);
+
+    a = bn(1000u);
+    bn_mul_q12(&r, &a, 4710u);                /* x1.15 (Q4.12) = 1149.9 -> 1149 */
+    CHECK_BN(r, 1149u, 0u);
+}
+
 static void test_pow10(void)
 {
     BigNum r;
@@ -212,6 +232,7 @@ void test_bignum(void)
     test_add_sub();
     test_cmp();
     test_mul();
+    test_shr_q12();
     test_pow10();
     test_format();
 }

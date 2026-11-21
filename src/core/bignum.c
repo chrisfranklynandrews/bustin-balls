@@ -226,6 +226,25 @@ void bn_shl(BigNum *r, const BigNum *a, uint16_t k)
     bn_norm(r, 0u, a->m, (uint32_t)a->e + k);
 }
 
+void bn_shr(BigNum *r, const BigNum *a, uint16_t k)
+{
+    if (a->e >= k) {
+        /* still canonical: e > 0 keeps the normalised mantissa, e == 0 is exact */
+        r->m = a->m;
+        r->e = (uint16_t)(a->e - k);
+    } else {
+        uint16_t s = (uint16_t)(k - a->e);
+        r->m = s >= 32u ? 0u : (a->m >> s);
+        r->e = 0;
+    }
+}
+
+void bn_mul_q12(BigNum *r, const BigNum *a, uint16_t q)
+{
+    bn_mul_u16(r, a, q);
+    bn_shr(r, r, 12u);
+}
+
 void bn_pow10(BigNum *r, uint16_t n)
 {
     BigNum acc;

@@ -1,9 +1,9 @@
 /*
  * Master System front-end, Phase 2: the real core simulation on screen.
  *
- *   Button 1: add a ball (cycles Basic, Heavy, Poison, Seeking)
- *   Button 2: remove a ball (reverse order)
- *   Up/Down:  add/remove 10 balls
+ *   Button 1: buy the cheapest affordable thing (one purchase)
+ *   Button 2: toggle auto-buy (the greedy bot, on by default)
+ *   Up/Down:  debug cheat - add/remove 10 free balls
  *   Pause:    toggle the CPU profiler band
  * Up to MAX_BALLS owned balls are all real; beyond that MAX_BALLS stay real
  * and the rest become hidden hits (Phase 3).
@@ -17,6 +17,8 @@
 #include "world.h"
 #include "levels.h"
 #include "gfx.h"
+#include "economy.h"
+#include "autoplay.h"
 
 /* Display refresh. Emulicious defaults to NTSC; PAL detection comes later. */
 #define FRAME_HZ 60u
@@ -25,8 +27,10 @@
 #define HUD_Y 21u
 
 static World w;
-static uint8_t stage;
+static Run run;
 static bool profiler = true;
+static bool autobuy = true;
+static uint16_t sim_ticks;
 
 static void draw_brick(uint8_t idx)
 {
@@ -124,22 +128,35 @@ static void print_u16(uint8_t x, uint8_t y, uint16_t v)
     SMS_printatXY(x, y, buf);
 }
 
-/* HUD layout (rows 21-22):  OWNED nnnnn  STAGE nnnnn
-                              REAL  nnnnn  LEFT  nnnnn */
+/* HUD layout (rows 21-22):  CASH  1.234e56   STAGE nnnnn
+                              OWNED nnnnn REAL  nnnnn  AUTO/MANUAL
+   Cash is only re-formatted when it changed (big-number formatting is slow). */
 static void draw_hud(void)
 {
-    uint8_t t;
+    static BigNum shown;
+    static bool first = true;
+    char buf[BN_FMT_LEN + 1];
+    uint8_t t, i;
     uint16_t owned = 0;
 
+    if (first || bn_cmp(&shown, &run.cash) != 0) {
+        econ_format(buf, &run.cash);
+        for (i = 0; buf[i]; i++) { }
+        while (i < BN_FMT_LEN) buf[i++] = ' ';        /* pad over the old value */
+        buf[i] = '\0';
+        SMS_printatXY(6, HUD_Y, buf);
+        shown = run.cash;
+        first = false;
+    }
     for (t = 0; t < BALL_TYPES; t++) owned = (uint16_t)(owned + w.owned[t]);
-    print_u16(6, HUD_Y, owned);
-    print_u16(19, HUD_Y, stage);
-    print_u16(6, HUD_Y + 1u, w.nballs);
-    print_u16(19, HUD_Y + 1u, w.field.alive);
+    print_u16(25, HUD_Y, run.stage);
+    print_u16(6, HUD_Y + 1u, owned);
+    print_u16(17, HUD_Y + 1u, w.nballs);
+    SMS_printatXY(24, HUD_Y + 1u, autobuy ? "  AUTO" : "MANUAL");
 }
 
-/* Adding cycles through the types; removing walks the cycle backwards,
-   so add-then-remove gets back to the same mix. */
+/* Debug cheats (Up/Down): free balls, cycling through the types; removing
+   walks the cycle backwards, so add-then-remove gets back to the same mix. */
 static uint8_t next_type = 0;
 
 static void add_ball(void)
@@ -162,31 +179,25 @@ static void remove_ball(void)
 
 static void setup_world(void)
 {
-    static const uint16_t dmg_basic[BRICK_SIZES] = { 16384u, 8192u, 4096u };
-    uint8_t t, s;
-
     world_init(&w, 1u);
-    level_load_test(&w.field, 0);
-    for (t = 0; t < BALL_TYPES; t++)
-        for (s = 0; s < BRICK_SIZES; s++)
-            world_set_damage(&w, t, s, t == BALL_HEAVY ? (uint16_t)(dmg_basic[s] * 3u) : dmg_basic[s]);
-    for (t = 0; t < 4u; t++) add_ball();
+    econ_new_run(&run, &w);
 }
 
 void main(void)
 {
     uint8_t acc = 0, frame = 0;
     uint16_t keys;
+    bool ticked;
 
     SMS_VRAMmemsetW(0, 0x0000, 16384);
     gfx_init();
     setup_world();
 
-    SMS_printatXY(0, HUD_Y, "OWNED");
-    SMS_printatXY(13, HUD_Y, "STAGE");
-    SMS_printatXY(0, HUD_Y + 1u, "REAL");
-    SMS_printatXY(13, HUD_Y + 1u, "LEFT");
-    SMS_printatXY(0, HUD_Y + 2u, "1:+1 2:-1 UP/DN:10 PAUSE:CPU");
+    SMS_printatXY(0, HUD_Y, "CASH");
+    SMS_printatXY(19, HUD_Y, "STAGE");
+    SMS_printatXY(0, HUD_Y + 1u, "OWNED");
+    SMS_printatXY(12, HUD_Y + 1u, "REAL");
+    SMS_printatXY(0, HUD_Y + 2u, "1:BUY 2:AUTO U/D:CHEAT P:CPU");
     draw_all();
 
     for (;;) {
@@ -195,27 +206,33 @@ void main(void)
 
         /* simulation: SIM_HZ ticks per second at FRAME_HZ frames per second */
         if (profiler) gfx_profile_colour(RGB(0,0,2));
+        ticked = false;
         acc = (uint8_t)(acc + SIM_HZ);
         while (acc >= FRAME_HZ) {
             acc = (uint8_t)(acc - FRAME_HZ);
             world_step(&w);
+            ticked = true;
+            sim_ticks++;
+            if (sim_ticks % 10u == 0u) econ_collect(&run, &w);      /* 5x per second */
+            if (autobuy && sim_ticks % SIM_HZ == 0u) (void)autoplay_step(&run, &w, 4u);
         }
-        if (w.field.alive == 0u) {
-            stage++;
-            level_load_test(&w.field, stage);
-            world_new_stage(&w);
-        }
+        if (w.field.alive == 0u) econ_next_stage(&run, &w);
 
         /* drawing */
         if (profiler) gfx_profile_colour(RGB(2,0,0));
         draw_dirty();
         draw_balls();
-        if ((++frame & 15u) == 0u) draw_hud();
+        /* HUD on a frame with no sim tick (1 in 6 on NTSC): spare time */
+        frame++;
+        if (!ticked && frame >= 20u) {
+            draw_hud();
+            frame = 0;
+        }
         if (profiler) gfx_profile_colour(RGB(0,0,0));
 
         keys = SMS_getKeysPressed();
-        if (keys & PORT_A_KEY_1) add_ball();
-        if (keys & PORT_A_KEY_2) remove_ball();
+        if (keys & PORT_A_KEY_1) (void)autoplay_step(&run, &w, 1u);   /* buy the cheapest thing */
+        if (keys & PORT_A_KEY_2) autobuy = !autobuy;
         if (keys & (PORT_A_KEY_UP | PORT_A_KEY_DOWN)) {
             uint8_t k;
             for (k = 0; k < 10u; k++) {

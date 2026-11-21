@@ -55,12 +55,15 @@ Each phase has an **exit check** — don't move on until it passes.
 **Exit:** ✅ 256 owned balls behave plausibly (calibrated); ✅ Emulicious profiler at 256 owned / 12 real: work ends around visible line 133, about 78% of an NTSC frame, a steady 60 fps.
 
 ## Phase 4 — Run economy & stages
-- Run currency, buying balls (×1/×10/×20/MAX), speed/power upgrades per type, geometric price curves.
-- Stage progression (cleared = all bricks gone) and toughness/reward scaling by brick size and stage; cash bricks; diamond bricks.
-- Data tables for ball types and prices.
-- Balancing scripts in `pc-sim` (e.g. a "greedy bot" that plays a whole run).
+- ✅ Run currency, buying balls (single and bulk), speed/power upgrades per type, step-by-step price growth, 16-bit fixed-point fractions (design.md §1 "Economy mechanics").
+- ✅ Stage progression (cleared = all bricks gone), HP/reward scaling by size and stage, cash bricks ×5, diamonds counted (spent in Phase 5).
+- ✅ Tuning table in `src/core/economy.c`; greedy bot in the core (`autoplay.c`); `make pc-bot` prints the progression curve.
+- ✅ Tests: economy rules, cached == recomputed prices, PC-vs-Z80 cross-check of a bot-played run.
+- ✅ SMS: economy running with auto-buy (Button 2 toggles), manual buy (Button 1), HUD cash/stage/owned/real.
+- ✅ Tuning decisions with the user: wall at 15–30 min (met: 2 min per stage at 20 min, 3–4 at 30 min); small, wide stage-1 layout (all seeds clear it in < 1 min); capped speed can't be bought. Fine-tuning waits for prestige (Phase 5), which reshapes the curve.
+- Note: the ROM is at 21.5KB of 32KB; ROM banking (devkitSMS supports it) will be needed before Phase 7's graphics.
 
-**Exit:** a bot run shows a satisfying ramp that slows to a crawl.
+**Exit:** ✅ the bot run ramps fast and slows to a crawl, with the wall inside the agreed 15–30 min window.
 
 ## Phase 5 — Prestige
 - Prestige points formula, permanent multipliers, extra capacity, unlocks.

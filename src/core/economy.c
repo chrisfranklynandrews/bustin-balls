@@ -1,0 +1,263 @@
+#include "economy.h"
+#include "levels.h"
+
+/* ===================== Tuning tables (placeholders) =====================
+ * Growth factors are Q4.12: 4096 = x1.0, 4710 = x1.15, 5120 = x1.25.
+ */
+
+/* Ball prices: first extra ball of each type, and growth per ball bought. */
+static const uint16_t ball_price0[BALL_TYPES]  = { 10u, 150u, 400u, 800u };
+static const uint16_t ball_growth[BALL_TYPES]  = { 4915u, 5120u, 5120u, 5120u };   /* 1.20, 1.25 */
+
+/* Upgrade prices per type: first level, and growth per level. */
+static const uint16_t upg_price0[UPG_KINDS][BALL_TYPES] = {
+    { 25u, 100u, 200u, 300u },     /* speed */
+    { 15u,  60u, 120u, 180u },     /* power */
+};
+static const uint16_t upg_growth[UPG_KINDS] = { 5939u, 5325u };                   /* 1.45, 1.30 */
+
+/* Damage per hit at power level 0. */
+static const uint16_t base_power[BALL_TYPES] = { 4u, 12u, 3u, 5u };
+
+/* Stage 1 brick HP and reward per size, and growth per stage.
+   Basic does 4: large dies in 1 hit, rect 2, small 4 at stage 1. */
+static const uint16_t hp0[BRICK_SIZES]     = { 4u, 8u, 16u };
+static const uint16_t reward0[BRICK_SIZES] = { 1u, 2u, 5u };
+#define HP_GROWTH      4710u   /* 1.15 per stage */
+#define REWARD_GROWTH  4588u   /* 1.12 per stage */
+#define CASH_BRICK_MULT 5u     /* cash bricks pay 5x */
+
+/* Speed: base * (8 + level) / 8, i.e. +12.5% of base per level, up to the
+   physical cap of 255 units per tick. */
+#define SPEED_STEP_DIV 8u
+
+/* ======================================================================== */
+
+/*
+ * Every economy big number (cash, prices, HP, rewards, power) is fixed point
+ * with ECON_FRAC_BITS fraction bits, so growth compounds properly from small
+ * starting values (an integer reward of 1 * 1.12 would truncate back to 1
+ * every stage, forever). Display with econ_format().
+ */
+static void fixed(BigNum *out, uint32_t whole)
+{
+    bn_from_u32(out, whole);
+    bn_shl(out, out, ECON_FRAC_BITS);
+}
+
+void econ_format(char *out, const BigNum *a)
+{
+    BigNum whole;
+    bn_shr(&whole, a, ECON_FRAC_BITS);
+    bn_format(out, &whole);
+}
+
+uint8_t econ_speed_for(uint8_t type, uint8_t level)
+{
+    uint16_t s = (uint16_t)((uint16_t)ball_base_speed[type] * (uint16_t)(SPEED_STEP_DIV + level) / SPEED_STEP_DIV);
+    return s > 255u ? 255u : (uint8_t)s;
+}
+
+/* price after n steps of growth from p0: p0 * g^n, truncated at each step */
+static void grown(BigNum *out, uint16_t p0, uint16_t g, uint16_t n)
+{
+    fixed(out, p0);
+    while (n--) bn_mul_q12(out, out, g);
+}
+
+static void calc_power(Run *r, uint8_t t)
+{
+    uint8_t lv = r->level[t][UPG_POWER];
+    /* base * (level + 1) * 2^(level / 10): linear, doubling every 10 levels */
+    fixed(&r->power[t], (uint32_t)base_power[t] * (uint32_t)(lv + 1u));
+    bn_shl(&r->power[t], &r->power[t], (uint16_t)(lv / 10u));
+}
+
+/* Pushes speed and damage-per-hit for type t into the world. */
+static void push_type(const Run *r, World *w, uint8_t t)
+{
+    uint8_t s;
+
+    world_set_speed(w, t, econ_speed_for(t, r->level[t][UPG_SPEED]));
+    for (s = 0; s < BRICK_SIZES; s++)
+        world_set_damage(w, t, s, hp_units_per_hit(&r->power[t], &r->hp[s]));
+}
+
+static void push_all(const Run *r, World *w)
+{
+    uint8_t t;
+    for (t = 0; t < BALL_TYPES; t++) push_type(r, w, t);
+}
+
+static void calc_stage(Run *r)
+{
+    uint8_t s;
+    for (s = 0; s < BRICK_SIZES; s++) {
+        grown(&r->hp[s], hp0[s], HP_GROWTH, (uint16_t)(r->stage - 1u));
+        grown(&r->reward[s], reward0[s], REWARD_GROWTH, (uint16_t)(r->stage - 1u));
+    }
+}
+
+void econ_refresh(Run *r, World *w)
+{
+    uint8_t t, k;
+
+    for (t = 0; t < BALL_TYPES; t++) {
+        grown(&r->ball_price[t], ball_price0[t], ball_growth[t], r->bought[t]);
+        for (k = 0; k < UPG_KINDS; k++)
+            grown(&r->upg_price[t][k], upg_price0[k][t], upg_growth[k], r->level[t][k]);
+        calc_power(r, t);
+    }
+    calc_stage(r);
+    push_all(r, w);
+}
+
+void econ_new_run(Run *r, World *w)
+{
+    uint8_t t, k;
+
+    bn_zero(&r->cash);
+    r->stage = 1;
+    for (t = 0; t < BALL_TYPES; t++) {
+        r->bought[t] = 0;
+        for (k = 0; k < UPG_KINDS; k++) r->level[t][k] = 0;
+    }
+    r->diamonds = 0;
+    r->bricks_destroyed = 0;
+
+    world_clear_balls(w);
+    level_load_stage(&w->field, 1u);
+    econ_refresh(r, w);
+    (void)world_add_ball(w, BALL_BASIC);     /* the free one */
+}
+
+void econ_collect(Run *r, World *w)
+{
+    uint16_t kills[BRICK_SIZES], cash_kills[BRICK_SIZES], diamonds;
+    BigNum earned;
+    uint8_t s;
+
+    field_collect_kills(&w->field, kills, cash_kills, &diamonds);
+    for (s = 0; s < BRICK_SIZES; s++) {
+        /* normal pay for every brick, plus (mult - 1) extra for cash bricks */
+        uint16_t n = (uint16_t)(kills[s] + cash_kills[s] * (CASH_BRICK_MULT - 1u));
+        if (n == 0u) continue;
+        r->bricks_destroyed += kills[s];
+        if (n == 1u) {
+            bn_add(&r->cash, &r->cash, &r->reward[s]);
+        } else {
+            bn_mul_u16(&earned, &r->reward[s], n);
+            bn_add(&r->cash, &r->cash, &earned);
+        }
+    }
+    r->diamonds += diamonds;
+}
+
+void econ_next_stage(Run *r, World *w)
+{
+    uint8_t s;
+
+    econ_collect(r, w);              /* bank the last bricks of the old stage */
+    r->stage++;
+    level_load_stage(&w->field, r->stage);
+    world_new_stage(w);
+    for (s = 0; s < BRICK_SIZES; s++) {
+        bn_mul_q12(&r->hp[s], &r->hp[s], HP_GROWTH);
+        bn_mul_q12(&r->reward[s], &r->reward[s], REWARD_GROWTH);
+    }
+    push_all(r, w);
+}
+
+static uint16_t total_owned(const World *w)
+{
+    uint8_t t;
+    uint16_t n = 0;
+    for (t = 0; t < BALL_TYPES; t++) n = (uint16_t)(n + w->owned[t]);
+    return n;
+}
+
+bool econ_can_buy_ball(const Run *r, const World *w, uint8_t type)
+{
+    return total_owned(w) < OWNED_MAX && bn_cmp(&r->cash, &r->ball_price[type]) >= 0;
+}
+
+bool econ_buy_ball(Run *r, World *w, uint8_t type)
+{
+    if (!econ_can_buy_ball(r, w, type)) return false;
+    bn_sub(&r->cash, &r->cash, &r->ball_price[type]);
+    r->bought[type]++;
+    bn_mul_q12(&r->ball_price[type], &r->ball_price[type], ball_growth[type]);
+    (void)world_add_ball(w, type);
+    return true;
+}
+
+bool econ_upgrade_maxed(const Run *r, uint8_t type, uint8_t kind)
+{
+    uint8_t lv = r->level[type][kind];
+    if (lv >= UPG_LEVEL_MAX) return true;
+    /* speed is maxed once the next level wouldn't be any faster */
+    return kind == UPG_SPEED && econ_speed_for(type, lv) == 255u;
+}
+
+bool econ_can_buy_upgrade(const Run *r, uint8_t type, uint8_t kind)
+{
+    return !econ_upgrade_maxed(r, type, kind) && bn_cmp(&r->cash, &r->upg_price[type][kind]) >= 0;
+}
+
+bool econ_buy_upgrade(Run *r, World *w, uint8_t type, uint8_t kind)
+{
+    if (!econ_can_buy_upgrade(r, type, kind)) return false;
+    bn_sub(&r->cash, &r->cash, &r->upg_price[type][kind]);
+    r->level[type][kind]++;
+    bn_mul_q12(&r->upg_price[type][kind], &r->upg_price[type][kind], upg_growth[kind]);
+    if (kind == UPG_POWER) calc_power(r, type);
+    push_type(r, w, type);
+    return true;
+}
+
+uint8_t econ_buy_ball_n(Run *r, World *w, uint8_t type, uint8_t qty)
+{
+    uint8_t n = 0;
+    while (n < qty && econ_buy_ball(r, w, type)) n++;
+    return n;
+}
+
+uint8_t econ_buy_upgrade_n(Run *r, World *w, uint8_t type, uint8_t kind, uint8_t qty)
+{
+    uint8_t n = 0;
+    while (n < qty && econ_buy_upgrade(r, w, type, kind)) n++;
+    return n;
+}
+
+static uint16_t mix(uint16_t h, uint16_t v)
+{
+    return (uint16_t)(((uint16_t)(h << 1) | (uint16_t)(h >> 15)) ^ v);
+}
+
+static uint16_t mix_bn(uint16_t h, const BigNum *a)
+{
+    h = mix(h, (uint16_t)a->m);
+    h = mix(h, (uint16_t)(a->m >> 16));
+    return mix(h, a->e);
+}
+
+uint16_t econ_checksum(const Run *r)
+{
+    uint16_t h = 0;
+    uint8_t t, k;
+
+    h = mix_bn(h, &r->cash);
+    h = mix(h, r->stage);
+    for (t = 0; t < BALL_TYPES; t++) {
+        h = mix(h, r->bought[t]);
+        for (k = 0; k < UPG_KINDS; k++) {
+            h = mix(h, r->level[t][k]);
+            h = mix_bn(h, &r->upg_price[t][k]);
+        }
+        h = mix_bn(h, &r->ball_price[t]);
+        h = mix_bn(h, &r->power[t]);
+    }
+    h = mix(h, (uint16_t)r->diamonds);
+    h = mix(h, (uint16_t)r->bricks_destroyed);
+    return h;
+}

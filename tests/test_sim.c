@@ -163,8 +163,8 @@ static void test_sim_crosscheck(void)
             world_new_stage(&w);
         }
     }
-    CHECK_EQ16(world_checksum(&w), 0x2908);
-    CHECK_EQ32(w.hits, 345u);
+    CHECK_EQ16(world_checksum(&w), 0xB0B4);
+    CHECK_EQ32(w.hits, 231u);
     CHECK_EQ16(stages, 0);
 }
 
@@ -234,9 +234,9 @@ static void test_aggregate_crosscheck(void)
         world_step(&w);
         if (w.field.alive == 0u) { level_load_test(&w.field, (uint8_t)(++stages)); world_new_stage(&w); }
     }
-    CHECK_EQ16(world_checksum(&w), 0x63C0);
-    CHECK_EQ32(w.hits, 84u);
-    CHECK_EQ32(w.agg_hits, 1010u);
+    CHECK_EQ16(world_checksum(&w), 0x4690);
+    CHECK_EQ32(w.hits, 134u);
+    CHECK_EQ32(w.agg_hits, 1444u);
     CHECK_EQ16(stages, 1);
 }
 

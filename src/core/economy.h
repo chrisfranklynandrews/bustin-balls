@@ -1,0 +1,85 @@
+/*
+ * economy.h - the run economy (design.md §1).
+ *
+ * Run currency ("cash") is earned by destroying bricks and spent on:
+ *   - another ball of a type          (price grows per ball of that type)
+ *   - a speed upgrade for a type      (applies to every ball of that type)
+ *   - a power upgrade for a type      (ditto)
+ * Every run starts with one free Basic ball. Cash resets on prestige (Phase 5).
+ *
+ * Prices are defined step by step: price(n+1) = price(n) * growth, truncated.
+ * Updating a cached price after each purchase therefore gives exactly the
+ * same value as recomputing from scratch (e.g. after loading a save).
+ *
+ * All tunable numbers live in economy.c's tables (placeholders, tuned with
+ * the autoplay bot: `ballbreaker-bot`).
+ */
+#ifndef BB_ECONOMY_H
+#define BB_ECONOMY_H
+
+#include "bb_types.h"
+#include "bignum.h"
+#include "world.h"
+
+enum { UPG_SPEED = 0, UPG_POWER = 1, UPG_KINDS = 2 };
+
+/* Fraction bits in every economy big number (see economy.c). */
+#define ECON_FRAC_BITS 16u
+
+/* Levels are uint8_t; 255 means maxed. Speed also maxes out at the physical
+   speed limit (balls must stay under one cell per tick). */
+#define UPG_LEVEL_MAX 255u
+
+typedef struct {
+    BigNum   cash;
+    uint16_t stage;                              /* 1-based */
+    uint8_t  level[BALL_TYPES][UPG_KINDS];
+    uint16_t bought[BALL_TYPES];                 /* balls bought this run (free one not counted) */
+
+    /* Cached, derived from the above (econ_refresh recomputes them all). */
+    BigNum   ball_price[BALL_TYPES];             /* price of the next ball */
+    BigNum   upg_price[BALL_TYPES][UPG_KINDS];   /* price of the next level */
+    BigNum   power[BALL_TYPES];                  /* damage per hit */
+    BigNum   hp[BRICK_SIZES];                    /* full HP of a brick this stage */
+    BigNum   reward[BRICK_SIZES];                /* cash per brick this stage */
+
+    uint32_t diamonds;                           /* collected this run (spent in Phase 5) */
+    uint32_t bricks_destroyed;
+} Run;
+
+/* New run: no cash, stage 1, one free Basic ball, test layout loaded. */
+void econ_new_run(Run *r, World *w);
+
+/* Folds destroyed bricks into cash/diamonds. Call a few times per second. */
+void econ_collect(Run *r, World *w);
+
+/* Call when the field is empty: next stage, new layout, tougher bricks. */
+void econ_next_stage(Run *r, World *w);
+
+bool econ_can_buy_ball(const Run *r, const World *w, uint8_t type);
+bool econ_buy_ball(Run *r, World *w, uint8_t type);
+bool econ_upgrade_maxed(const Run *r, uint8_t type, uint8_t kind);
+bool econ_can_buy_upgrade(const Run *r, uint8_t type, uint8_t kind);
+bool econ_buy_upgrade(Run *r, World *w, uint8_t type, uint8_t kind);
+
+/* Buys up to `qty` of the same thing (1, 10, 20; 255 = as many as possible).
+   Returns how many were bought. Each one is a normal single purchase, so a
+   bulk buy costs exactly the sum of the individual prices. */
+uint8_t econ_buy_ball_n(Run *r, World *w, uint8_t type, uint8_t qty);
+uint8_t econ_buy_upgrade_n(Run *r, World *w, uint8_t type, uint8_t kind, uint8_t qty);
+
+/* Formats an economy big number (cash, price...) for display, dropping the
+   fraction: out must hold BN_FMT_LEN chars. */
+void econ_format(char *out, const BigNum *a);
+
+/* Ball speed (units per tick) for a type at an upgrade level. */
+uint8_t econ_speed_for(uint8_t type, uint8_t level);
+
+/* Recomputes every cached value from the persistent state and pushes speed
+   and damage into the world. Slow (big-number maths): only after loading. */
+void econ_refresh(Run *r, World *w);
+
+/* Order-sensitive digest of the run state, for PC-vs-Z80 cross-checks. */
+uint16_t econ_checksum(const Run *r);
+
+#endif
