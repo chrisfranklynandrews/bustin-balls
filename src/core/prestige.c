@@ -102,18 +102,23 @@ bool meta_can_prestige(const Run *r)
     return r->stage >= PRESTIGE_MIN_STAGE;
 }
 
-void meta_prestige(Meta *m, Run *r, World *w)
+bool meta_end_run(Meta *m, Run *r, World *w)
 {
     BigNum pts;
 
-    if (!meta_can_prestige(r)) return;
+    if (!meta_can_prestige(r)) return false;
     econ_collect(r, w);
     meta_bank(m, r);
     prestige_points(r->stage, &pts);
     bn_add(&m->pp, &m->pp, &pts);
     if (r->stage > m->best_stage) m->best_stage = r->stage;
     m->prestiges++;
-    meta_start_run(m, r, w);
+    return true;
+}
+
+void meta_prestige(Meta *m, Run *r, World *w)
+{
+    if (meta_end_run(m, r, w)) meta_start_run(m, r, w);
 }
 
 bool meta_upgrade_maxed(const Meta *m, uint8_t pu)

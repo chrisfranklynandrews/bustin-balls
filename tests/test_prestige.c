@@ -129,9 +129,9 @@ static void test_prestige_crosscheck(void)
             if (tick % SIM_HZ == 0u) (void)autoplay_step(&r, &w, 32u);
         }
         while (!meta_can_prestige(&r)) econ_next_stage(&r, &w);
-        meta_prestige(&m, &r, &w);
+        CHECK(meta_end_run(&m, &r, &w));
         (void)autoplay_meta(&m);
-        meta_reapply(&m, &r, &w);
+        meta_start_run(&m, &r, &w);
     }
     CHECK_EQ16(meta_checksum(&m), 0x1801);
     CHECK_EQ16(econ_checksum(&r), 0xFAFE);

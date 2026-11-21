@@ -89,6 +89,9 @@ Not needed: the SMS build runs fast enough in Emulicious to play and judge the g
 - ✅ Core grid moved to 24×24: hidden-ball gain recalibrated to 1.4375 (0.90–1.06 of a full simulation); stage 1 anchored to the bottom edge; golden values updated (PC == Z80); bot curves unchanged from about minute 10, first wall still 14 min / stage 75 (design.md §7).
 - ✅ `bn_format_hud()`: K…S suffixes, e-notation from 10²⁷; tested on PC and Z80.
 - ✅ Side HUD built with placeholder layout: text and ball icons on palette 1, per-type counts with BAS/HVY/PSN/SEK.
+- ✅ Run shop in the panel (D-pad, Button 1 buys and repeats when held, Button 2 sets the bulk amount); Pause menu with PRESTIGE, UPGRADES, DIAMONDS and DEBUG pages; the game keeps running in the menu. A grey second font marks unaffordable or unavailable items. Debug cheats moved into the menu, and auto-buy and the profiler are now off by default (design.md §7).
+- ✅ Core: `meta_end_run()`, so shopping happens between runs and head start and starting balls apply to the next run straight away (design.md §1).
+- ⚠️ **The ROM's code ends at 0x7778, about 2KB below the 32KB limit.** ROM banking is next, before any more graphics or code.
 - Brick graphics: fill shades, outlines, diamond, cracks, hit flash.
 - Ball sprites + flicker/multiplexing strategy.
 - **Tile-ball experiment** (4×4 balls in 8×8 tiles, lookup table) — keep or drop depending on the result.

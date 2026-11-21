@@ -60,6 +60,7 @@ Upgrading Basic speed improves every Basic ball, including ones bought later. Bu
 - **Diamond shop:** diamonds come from diamond bricks and are **banked immediately** (never lost on prestige).
   - Heavy, Poison and Seeking **start locked** and are unlocked for 25 / 75 / 150 diamonds. The bot gets them after runs 1, 2 and 3–4.
   - **Stars:** ×1.5 damage per star for one type; first star costs 25, ×1.5 per star.
+- **Shopping happens between runs (Phase 7).** `meta_end_run()` ends the run and banks PP. The player then spends PP and diamonds, and `meta_start_run()` starts the next run with everything just bought, including head start and starting balls. Before this, the shop ran after the new run had started, so those two purchases only took effect a run later; the bot had the same flaw. With the fix, runs start higher (the stuck-60 s player's run 2 starts at stage 11 instead of 1) and end at about the same stages.
 - **Auto-buy is not a game feature** (user decision). The greedy bot is a dev and balancing tool only.
 - **Short optimal runs — Decided: leave uncapped.** A PP-optimising player ends up prestiging every 1–3 minutes once the head start is large, because runs start close to the wall. Players who prestige when they feel stuck aren't affected. No cap on head start or PP for now.
 - **Parked idea (user): a badge system** (or similar) that rewards longer runs, e.g. badges for milestones within a single run. Would also counter the short-run optimum above.
@@ -253,8 +254,12 @@ Costs we accept:
 **Moving to 24×24, measured with the bot.** From about minute 10, progression is unchanged. Stage 1 now sits 11 and 8 rows above the bottom edge, as before, and takes about 28 s on average (it was 31 s; 16 seeds, all under 40 s). Stage 2, the placeholder test layout near the top, is about 6 s slower. The first wall is in the same place: the player who prestiges when stuck for 60 s ends run 1 at 14 minutes on stage 75, the same as before. The player who prestiges when stuck for 180 s ends run 1 at 32 minutes on stage 83 (it was 40 minutes and stage 87). Later runs are within a few stages of the old grid. No economy retune was needed.
 
 **Built (Phase 7 placeholder art):** the panel shows CASH, STAGE, PP, DIA, BALLS owned/cap, one row per type (ball icon, short name, count, `--` while locked) and RUN, with a debug AUTO/MAN plus real-ball count on the last row. Font and icons are drawn with palette 1. The ball icon is the sprite tile drawn as a background tile, since background tiles can use tiles 256+. The profiler band now shows only in the playfield, which uses palette 0.
-- Gameplay HUD stays minimal; detailed management happens in the **pause menu** (the console's Pause button raises an NMI, so it must be handled carefully).
-- Controls (Provisional): D-pad selects ball type / menu item, Button 1 buy/upgrade, Button 2 context action, Pause opens the menu.
+- **Controls — Decided (Phase 7, user).** Pause is a button on the console, not the pad, so the frequent purchases stay on the pad:
+  - **Run shop in the side panel** (`src/sms/panel.c`): Up/Down picks a ball type (corner marks on its icon), Left/Right picks BALL / SPD / POW, Button 1 buys (hold to repeat), Button 2 cycles the bulk amount once it's unlocked. The panel shows the level and the price, greyed out when unaffordable, or LOCKED / FULL / MAX. Bulk buys go one purchase per frame, so a MAX buy never stalls the game.
+  - **Pause menu** (`src/sms/menu.c`) over the playfield, with four pages chosen by Left/Right: PRESTIGE, UPGRADES (PP shop), DIAMONDS (unlocks and stars) and DEBUG (auto-buy, profiler, free balls). Up/Down picks an item, Button 1 buys, and prestiging needs a second press to confirm. Button 2 or Pause closes the menu.
+  - **The game keeps running while the menu is open** (user decision: it's an idle game), with the balls hidden. The exception is between runs: after a prestige nothing runs until the menu closes and the next run starts.
+  - The menu draws 3 rows per frame and formats at most one big number per frame, so opening it never stalls the game.
+- The Pause button raises an NMI; SMSlib turns it into a flag that the main loop polls, so the menu never runs inside the interrupt.
 - Balls: tiny greyscale spheres. The coloured highlight is optional, perhaps only for special types.
 
 ### Ball rendering on SMS — Provisional

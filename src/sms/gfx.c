@@ -121,6 +121,30 @@ static void make_ball_tile(uint8_t type)
     for (x = 0; x < 32u; x++) ballbuf[type * 32u + x] = tilebuf[x];
 }
 
+/* HUD icon: the ball centred in an 8x8 background tile (palette 1); the
+   selected variant adds white corner marks as the shop cursor. */
+static void make_icon_tile(uint8_t type, bool selected)
+{
+    static const uint8_t corner[12][2] = {
+        {0,0},{1,0},{0,1}, {7,0},{6,0},{7,1}, {0,7},{1,7},{0,6}, {7,7},{6,7},{7,6},
+    };
+    uint8_t x, y, c;
+
+    for (x = 0; x < 32u; x++) tilebuf[x] = 0;
+    for (y = 0; y < 4u; y++) {
+        for (x = 0; x < 4u; x++) {
+            c = ball_px[y][x];
+            if (c == 9u) c = ball_highlight[type];
+            put_px((uint8_t)(x + 2u), (uint8_t)(y + 2u), c);
+        }
+    }
+    if (selected)
+        for (x = 0; x < 12u; x++) put_px(corner[x][0], corner[x][1], 1u);
+}
+
+/* devkitSMS's built-in font (SMSlib_autotext.c), ASCII 32..127, 1bpp. */
+extern const unsigned char devkitSMS_font__tiles__1bpp[768];
+
 void gfx_init(void)
 {
     uint8_t part, state, outline, t;
@@ -129,7 +153,10 @@ void gfx_init(void)
     /* Text is HUD-only: draw it with palette 1 (sprite palette; colour 1 is
        white, colour 0 black) so the bricks keep all of palette 0. The
        renderer adds this offset to each character code. */
-    SMS_configureTextRenderer(-32 + (signed int)TILE_USE_SPRITE_PALETTE);
+    SMS_configureTextRenderer(TEXT_OFFSET_NORMAL);
+    /* Second copy of the font in grey (sprite palette colour 2) for dimmed
+       text: unaffordable prices, locked or maxed items. */
+    SMS_load1bppTiles(devkitSMS_font__tiles__1bpp, TILE_FONT_DIM, 768, 0, 2);
     SMS_loadBGPalette(bg_palette);
     SMS_loadSpritePalette(spr_palette);
     SMS_setBackdropColor(0);
@@ -148,6 +175,18 @@ void gfx_init(void)
      */
     for (t = 0; t < BALL_TYPES; t++) make_ball_tile(t);
     SMS_loadTiles(ballbuf, 256, sizeof(ballbuf));
+
+    for (t = 0; t < BALL_TYPES; t++) {
+        make_icon_tile(t, false);
+        SMS_loadTiles(tilebuf, gfx_icon_tile(t, false) & 0x1FFu, 32);
+        make_icon_tile(t, true);
+        SMS_loadTiles(tilebuf, gfx_icon_tile(t, true) & 0x1FFu, 32);
+    }
+}
+
+uint16_t gfx_icon_tile(uint8_t type, bool selected)
+{
+    return (uint16_t)((TILE_ICON_BASE + type * 2u + (selected ? 1u : 0u)) | TILE_USE_SPRITE_PALETTE);
 }
 
 uint16_t gfx_brick_tile(const Brick *b, uint8_t cx, uint8_t cy)

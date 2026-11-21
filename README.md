@@ -42,11 +42,10 @@ VS Code: `Ctrl+Shift+B` builds; tasks are in `.vscode/tasks.json`.
 
 Emulicious keys (defaults on this setup): **A** = Button 1, **S** = Button 2, arrow keys = D-pad.
 
-Current ROM (debug build, no real UI yet):
-- Button 1: buy the cheapest affordable thing. Button 2: toggle the auto-buy bot (debug only; not a game feature).
-- Up: cheat, +10 free balls. Down: prestige now (stage 25+), and the bot spends PP and diamonds.
-- Pause: CPU profiler band (blue = simulation, red = drawing; a band at the top of the screen means the work ran past vblank).
-- Side HUD (right 8 columns): cash, stage, PP, diamonds, owned/cap, per-type counts, run number; the bottom row shows AUTO/MAN and the real-ball count.
+Current ROM controls:
+- **Run shop (side panel):** Up/Down picks a ball type, Left/Right picks BALL / SPD / POW, Button 1 buys (hold to repeat), Button 2 cycles the bulk amount (once unlocked).
+- **Pause:** opens or closes the menu. Left/Right changes page (PRESTIGE, UPGRADES, DIAMONDS, DEBUG), Up/Down picks an item, Button 1 buys or confirms, and Button 2 closes. The game keeps running underneath.
+- **DEBUG page:** auto-buy bot (not a game feature), CPU profiler band (blue = simulation, red = drawing; a band at the top of the screen means the work ran past vblank), and +10 free balls.
 
 ## Layout
 

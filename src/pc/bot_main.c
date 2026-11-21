@@ -146,9 +146,9 @@ static void runs(unsigned nruns, unsigned max_min, unsigned stuck)
             printf("stuck below stage %u\n", PRESTIGE_MIN_STAGE);
             return;
         }
-        meta_prestige(&m, &r, &w);
-        (void)autoplay_meta(&m);
-        meta_reapply(&m, &r, &w);   /* purchases apply to the run that just started */
+        (void)meta_end_run(&m, &r, &w);
+        (void)autoplay_meta(&m);    /* shop between runs: everything applies to the next */
+        meta_start_run(&m, &r, &w);
         for (i = 0; i < PU_COUNT; i++) printf("%-3u", m.level[i]);
         printf("  ");
         for (i = 0; i < BALL_TYPES; i++) printf("%-3u", m.stars[i]);

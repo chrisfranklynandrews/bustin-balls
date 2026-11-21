@@ -61,7 +61,14 @@ void     meta_bank(Meta *m, Run *r);
 void     meta_reapply(const Meta *m, Run *r, World *w);
 
 bool     meta_can_prestige(const Run *r);
-/* Ends the run: banks PP and diamonds, then starts a new run. */
+/*
+ * Ends the run: banks PP and diamonds. Returns false (and does nothing) below
+ * PRESTIGE_MIN_STAGE. The caller then lets the player spend PP and diamonds
+ * and calls meta_start_run, so every purchase (head start, starting balls...)
+ * applies to the next run. Run and World are stale until then.
+ */
+bool     meta_end_run(Meta *m, Run *r, World *w);
+/* meta_end_run + meta_start_run, with no shopping in between. */
 void     meta_prestige(Meta *m, Run *r, World *w);
 
 /* Prestige shop */
