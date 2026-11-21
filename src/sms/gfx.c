@@ -126,6 +126,10 @@ void gfx_init(void)
     uint8_t part, state, outline, t;
 
     SMS_autoSetUpTextRenderer();        /* font -> tiles 0..95 */
+    /* Text is HUD-only: draw it with palette 1 (sprite palette; colour 1 is
+       white, colour 0 black) so the bricks keep all of palette 0. The
+       renderer adds this offset to each character code. */
+    SMS_configureTextRenderer(-32 + (signed int)TILE_USE_SPRITE_PALETTE);
     SMS_loadBGPalette(bg_palette);
     SMS_loadSpritePalette(spr_palette);
     SMS_setBackdropColor(0);

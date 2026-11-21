@@ -98,6 +98,8 @@ void econ_mul_fixed(BigNum *r, const BigNum *a, const BigNum *b);
 /* Formats an economy big number (cash, price...) for display, dropping the
    fraction: out must hold BN_FMT_LEN chars. */
 void econ_format(char *out, const BigNum *a);
+/* Same, in the HUD format (bn_format_hud): out must hold BN_HUD_LEN chars. */
+void econ_format_hud(char *out, const BigNum *a);
 
 /* Ball speed (units per tick) for a type at an upgrade level. */
 uint8_t econ_speed_for(uint8_t type, uint8_t level);

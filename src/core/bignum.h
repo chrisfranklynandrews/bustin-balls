@@ -72,4 +72,16 @@ void    bn_to_sci(const BigNum *a, uint16_t *mant4, uint16_t *exp10);
  */
 void    bn_format(char *out, const BigNum *a);
 
+/* Longest bn_format_hud() output including the NUL: "9.99e19737" */
+#define BN_HUD_LEN 11u
+/*
+ * HUD format (design.md §4), NUL-terminated into out[BN_HUD_LEN]:
+ *   below 10,000:  plain integer ("0", "9999")
+ *   10^4..10^27:   4 significant digits + suffix K M B T q Q s S
+ *                  ("12.34K", "1.234M", "999.9S"; at most 6 chars)
+ *   from 10^27:    "1.23e27" (at most 8 chars up to e999)
+ * Always truncates, like bn_format.
+ */
+void    bn_format_hud(char *out, const BigNum *a);
+
 #endif

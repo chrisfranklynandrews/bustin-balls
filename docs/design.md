@@ -90,6 +90,8 @@ Progression lives separately from the definition:
 `EffectivePower = BasePower × run power upgrades × permanent multipliers` (same shape for speed).
 
 ### Starting types — Provisional
+HUD short names: **BAS**, **HVY**, **PSN**, **SEK**. The side HUD has room for a fifth type if the design calls for one. The limits on more types are elsewhere: each type gets at least one of the 12 real balls, and each needs a highlight colour in the sprite palette.
+
 | Type | Ability | Notes |
 |---|---|---|
 | Basic | None | Free first ball. Cheap. |
@@ -113,8 +115,8 @@ The display **does not need to be real time**: skipping frames, updating balls i
 - **Pool:** 12 real (visible) balls on SMS (`MAX_BALLS`). With 12 or fewer owned, every ball is real. Above that, every owned type gets at least one real ball and the rest of the pool is shared in proportion (largest remainder).
 - **Hidden hits are earned by real hits.** Each hit by a real ball of type *t* earns `hidden / real × gain` hidden hits for that type. So hidden balls automatically slow down when the real ones do (sparse field, last bricks, awkward layout).
 - **Targeting:** a hidden hit casts a ray from a random edge along a random row or column and hits the first brick, so hidden balls wear down *exposed* bricks the way real balls do, rather than punching holes in the middle. Rays only use lanes that contain bricks, so they never miss. Consecutive hidden hits of a type keep hitting that brick until it breaks (a **burst**), which saves the ray cost.
-- **Gain 1.625.** Hidden hits clear exactly the exposed bricks real balls would hit next, so the real balls earn fewer hidden hits than an all-real swarm would. Without gain the pool delivered 0.67–0.83 of a full simulation.
-- **Calibration** (`make pc-calib`: the same scenarios fully simulated vs. 16 + hidden, 5 seeds × 30 min): **within ±10%** for 32–255 owned and mixed types. Re-run it whenever ball speeds, layouts or hit rules change.
+- **Gain 1.4375** (`AGG_GAIN` 368). Hidden hits clear exactly the exposed bricks real balls would hit next, so the real balls earn fewer hidden hits than an all-real swarm would. Without gain the pool delivered 0.67–0.83 of a full simulation. The 32×20 field needed 1.625; the 24×24 field needs less.
+- **Calibration** (`make pc-calib`: the same scenarios fully simulated vs. the 12-ball pool + hidden hits, 5 seeds × 30 min): **0.90–1.06** for 16–255 owned and mixed types on the 24×24 field. With only 5 seeds the results are noisy: neighbouring gains (1.47, 1.5) were not monotonically better or worse. Re-run it whenever ball speeds, layouts or hit rules change.
 - **Bugs found along the way:**
   - Balls bought together all spawned at one point and travelled in clumps; they now spawn at random positions along the bottom.
   - A new stage loaded on top of the balls, and balls stuck inside bricks hit every tick; `world_new_stage()` now moves them back to the bottom.
@@ -163,7 +165,8 @@ Data-driven grids. Mix of abstract patterns (diamonds, spirals, checkerboards, c
 - **Exact below 2³²** (about 4.29 billion): stored as a plain integer. The early game has no rounding at all.
 - Above that, 32 significant bits (about 9.6 decimal digits). Maximum about **4.3 × 10^19737**: effectively unlimited.
 - **Unsigned, saturating, always truncates.** Never wraps; subtracting below zero gives zero; the HUD never shows more than you actually have.
-- Display: plain integer below 1,000,000, otherwise `1.234e56` (4 truncated significant digits). Whether to use letter suffixes (K/M/B/aa…) instead is a UI decision for later; `bn_to_sci()` provides the digits either way.
+- Display (core today): plain integer below 1,000,000, otherwise `1.234e56` (4 truncated significant digits). `bn_to_sci()` provides the digits for any format.
+- **HUD format — Decided (Phase 7), `bn_format_hud()` / `econ_format_hud()`:** the full number below 10,000. Above that, 4 significant digits with a suffix: **K** 10³, **M** 10⁶, **B** 10⁹, **T** 10¹², **q** 10¹⁵, **Q** 10¹⁸, **s** 10²¹, **S** 10²⁴. Examples: `12.34K`, `1.234M`, `999.9S`, at most 6 characters. From 10²⁷ upwards, past S, it falls back to e-notation with 3 significant digits (`1.23e27`, at most 8 characters, which fits the side panel). Lower-case q/s versus upper-case Q/S needs checking for legibility in the 8×8 font.
 - Verified by a 200,000-case PC fuzz test against exact 128-bit arithmetic, and by a cross-check checksum over 2,400 random operations that the PC and Z80 builds must match exactly.
 
 ### Where big numbers are used (and where they are not)
@@ -229,8 +232,27 @@ Battery-backed cartridge SRAM (supported by emulators as `.srm`/`.sav`). Persist
 
 ## 7. Presentation (SMS)
 
-- 256×192 display, 32×24 tiles of 8×8. Palette of 64 colours, 16 for backgrounds + 16 for sprites. 64 sprites total, **8 per scanline**.
-- **HUD is always visible.** Bottom strip (256×160 or 256×144 playfield, easier for raster effects) vs. side strip (192×192 square playfield): **Open** — decide from mockups.
+- 256×192 display, 32×24 tiles of 8×8. 64 possible colours and two 16-colour palettes. Sprites always use palette 1, where colour 0 is transparent. Each background tile chooses palette 0 or 1 with a bit in the name table. 64 sprites total, **8 per scanline**.
+- **HUD is always visible.**
+
+### HUD layout: side panel on the right — Decided (Phase 7, from the mockups)
+The playfield is **192×192 (24×24 cells)**. The HUD is an **8-column strip on the right** (tile columns 24–31). The alternatives were a 4-row bottom HUD (256×160) and a 6-row bottom HUD (256×144).
+
+Why the side panel:
+- **Better-balanced levels.** A square field suits symmetric patterns and silhouettes.
+- **Room for more data.** 24 rows × 8 columns is more space than 4 rows × 32 columns, especially once we rethink how things are shown. One example is room for a fifth ball type.
+- **Potentially fewer sprites per scanline.** The field is 192 lines tall instead of 160, so the 12 balls spread over more scanlines and hit the 8-sprites-per-line limit less often. This is expected rather than measured yet.
+- **Vertical screen shake for free.** The VDP can exclude columns 24–31 from vertical scrolling, which is exactly this panel. Horizontal shake would move the HUD, because only the top two rows can be locked.
+
+Costs we accept:
+- **No mid-screen palette swap.** The HUD shares every scanline with the playfield, so a line interrupt can't give it its own colours. Instead, each tile picks its palette: bricks keep **palette 0** to themselves, and HUD tiles use **palette 1**, shared with the ball sprites. The balls need about 8 colours, which leaves about 7 for HUD text, the panel background and icons.
+- **The brick palette stays at 16 colours,** which is what any layout would have given. The current set already uses all 16 (black, white, 3 sizes × 4 damage shades, green, gold). New brick effects such as cracks in a new colour or a hit flash must reuse colours, or briefly rewrite a palette entry.
+- **Fewer cells: 576 instead of 640.** The core grid changes from 32×20 to 24×24. Golden test values, the hidden-ball calibration (`AGG_GAIN`, `make pc-calib`), stage layouts and the bot curves all need redoing.
+- **8-character values.** Numbers use the suffix format in §4, which fits.
+
+**Moving to 24×24, measured with the bot.** From about minute 10, progression is unchanged. Stage 1 now sits 11 and 8 rows above the bottom edge, as before, and takes about 28 s on average (it was 31 s; 16 seeds, all under 40 s). Stage 2, the placeholder test layout near the top, is about 6 s slower. The first wall is in the same place: the player who prestiges when stuck for 60 s ends run 1 at 14 minutes on stage 75, the same as before. The player who prestiges when stuck for 180 s ends run 1 at 32 minutes on stage 83 (it was 40 minutes and stage 87). Later runs are within a few stages of the old grid. No economy retune was needed.
+
+**Built (Phase 7 placeholder art):** the panel shows CASH, STAGE, PP, DIA, BALLS owned/cap, one row per type (ball icon, short name, count, `--` while locked) and RUN, with a debug AUTO/MAN plus real-ball count on the last row. Font and icons are drawn with palette 1. The ball icon is the sprite tile drawn as a background tile, since background tiles can use tiles 256+. The profiler band now shows only in the playfield, which uses palette 0.
 - Gameplay HUD stays minimal; detailed management happens in the **pause menu** (the console's Pause button raises an NMI, so it must be handled carefully).
 - Controls (Provisional): D-pad selects ball type / menu item, Button 1 buy/upgrade, Button 2 context action, Pause opens the menu.
 - Balls: tiny greyscale spheres. The coloured highlight is optional, perhaps only for special types.
@@ -269,7 +291,6 @@ void game_prestige(GameState *g);
 - Big-number format details.
 - Contents and prices of the prestige shop and the diamond shop.
 - Exact brick colours per size (from the SMS palette, distinct from green/gold outlines).
-- Bottom vs. side HUD.
 - Size of the simulated ball pool on SMS, and the visible budget (needs measurement).
 - Contents of the prestige upgrade tree; formula for prestige points.
 - Exact ball-type stats, prices and growth rates (to tune with the headless sim).

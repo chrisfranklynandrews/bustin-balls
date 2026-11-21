@@ -105,7 +105,7 @@ static void test_economy_crosscheck(void)
 
     world_init(&w, 1u);
     econ_new_run(&r, &w, NULL);
-    for (tick = 1; tick <= 1500u; tick++) {
+    for (tick = 1; tick <= 2000u; tick++) {
         world_step(&w);
         if (tick % 10u == 0u) econ_collect(&r, &w);
         if (w.field.alive == 0u) econ_next_stage(&r, &w);
@@ -122,9 +122,9 @@ static void test_economy_crosscheck(void)
         same = same && same_bn(&r.hp[s], &r2.hp[s]) && same_bn(&r.reward[s], &r2.reward[s]);
     CHECK(same);
 
-    CHECK_EQ16(econ_checksum(&r), 0x0268);
+    CHECK_EQ16(econ_checksum(&r), 0xD4D6);
     CHECK_EQ16(r.stage, 2);
-    CHECK_EQ16(world_checksum(&w), 0x13E6);
+    CHECK_EQ16(world_checksum(&w), 0x76B5);
 }
 
 void test_economy(void)

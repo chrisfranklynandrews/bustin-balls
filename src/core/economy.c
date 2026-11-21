@@ -71,6 +71,13 @@ void econ_format(char *out, const BigNum *a)
     bn_format(out, &whole);
 }
 
+void econ_format_hud(char *out, const BigNum *a)
+{
+    BigNum whole;
+    bn_shr(&whole, a, ECON_FRAC_BITS);
+    bn_format_hud(out, &whole);
+}
+
 uint8_t econ_speed_for(uint8_t type, uint8_t level)
 {
     uint16_t s = (uint16_t)((uint16_t)ball_base_speed[type] * (uint16_t)(SPEED_STEP_DIV + level) / SPEED_STEP_DIV);

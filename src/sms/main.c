@@ -1,5 +1,6 @@
 /*
- * Master System front-end, Phase 2: the real core simulation on screen.
+ * Master System front-end: the core simulation on a 192x192 playfield with
+ * the HUD in the 8 tile columns on the right. Debug controls for now:
  *
  *   Button 1: buy the cheapest affordable thing (one purchase)
  *   Button 2: toggle auto-buy (the greedy bot, on by default)
@@ -10,8 +11,9 @@
  * and the rest become hidden hits (Phase 3).
  *
  * Profiler: BG colour 0 turns blue while the simulation runs and red while
- * drawing. Work starts at vblank, so any band visible at the top of the
- * screen is time spent past the vblank period.
+ * drawing (visible in the playfield only; the HUD uses palette 1). Work starts
+ * at vblank, so any band visible at the top of the screen is time spent past
+ * the vblank period.
  */
 #include "SMSlib.h"
 #include "core.h"
@@ -25,7 +27,6 @@
 #define FRAME_HZ 60u
 /* Max dirty bricks redrawn per frame, to bound VRAM time. */
 #define DIRTY_PER_FRAME 8u
-#define HUD_Y 21u
 
 static World w;
 static Run run;
@@ -117,55 +118,120 @@ static void draw_balls(void)
     }
 }
 
-static void print_u16(uint8_t x, uint8_t y, uint16_t v)
+/*
+ * Side HUD: tile columns 24-31, right of the 24x24-cell playfield. HUD tiles
+ * use palette 1 (shared with the ball sprites) so bricks keep palette 0
+ * (design.md section 7). Values are right-aligned.
+ *
+ *   row  1 CASH      row  2 value
+ *   row  4 STAGE     row  5 value
+ *   row  7 PP        row  8 value
+ *   row 10 DIA       row 11 value
+ *   row 13 BALLS     row 14 owned/cap
+ *   rows 16-19 one per type: ball icon, BAS/HVY/PSN/SEK, count ("--" locked)
+ *   row 21 RUN       row 22 value
+ *   row 23 debug: AUTO/MAN and the real-ball count
+ */
+#define HUD_X 24u
+#define HUD_W 8u
+#define HUD_TYPES_Y 16u
+
+/* Prints s right-aligned in a field of `width` columns ending at the panel's
+   right edge, on row y. */
+static void hud_right(uint8_t width, uint8_t y, const char *s)
 {
-    char buf[6];
-    uint8_t i = 5;
-    buf[5] = '\0';
-    do {
-        buf[--i] = (char)('0' + v % 10u);
-        v /= 10u;
-    } while (v && i);
-    while (i) buf[--i] = ' ';
-    SMS_printatXY(x, y, buf);
+    char buf[HUD_W + 1u];
+    uint8_t n = 0, i;
+
+    while (s[n] && n < width) n++;
+    for (i = 0; i < (uint8_t)(width - n); i++) buf[i] = ' ';
+    for (; i < width; i++) buf[i] = s[i - (uint8_t)(width - n)];
+    buf[width] = '\0';
+    SMS_printatXY((uint8_t)(HUD_X + HUD_W - width), y, buf);
 }
 
-/* Prints a big number at (x, y) padded to `width`, only if it changed since
-   last time (big-number formatting is slow). `shown` caches the last value. */
-static void print_bn(uint8_t x, uint8_t y, uint8_t width, const BigNum *v, BigNum *shown, bool force)
+/* Decimal digits of v into buf (no padding, NUL-terminated); returns the
+   number of digits. */
+static uint8_t u16_str(char *buf, uint16_t v)
 {
-    char buf[BN_FMT_LEN + 1];
-    uint8_t i;
+    char tmp[5];
+    uint8_t n = 0, i = 0;
+    do {
+        tmp[n++] = (char)('0' + v % 10u);
+        v /= 10u;
+    } while (v);
+    while (n) buf[i++] = tmp[--n];
+    buf[i] = '\0';
+    return i;
+}
+
+static void hud_u16(uint8_t width, uint8_t y, uint16_t v)
+{
+    char buf[6];
+    (void)u16_str(buf, v);
+    hud_right(width, y, buf);
+}
+
+/* Prints a big number on row y, only if it changed since last time
+   (formatting is slow). `shown` caches the last value. */
+static void hud_bn(uint8_t y, const BigNum *v, BigNum *shown, bool force)
+{
+    char buf[BN_HUD_LEN];
 
     if (!force && bn_cmp(shown, v) == 0) return;
-    econ_format(buf, v);
-    for (i = 0; buf[i]; i++) { }
-    while (i < width && i < BN_FMT_LEN) buf[i++] = ' ';    /* pad over the old value */
-    buf[i] = '\0';
-    SMS_printatXY(x, y, buf);
+    econ_format_hud(buf, v);
+    hud_right(HUD_W, y, buf);
     *shown = *v;
 }
 
-/* HUD layout (rows 21-23):  CASH  1.234e56   STAGE nnnnn
-                              OWNED nnnnn REAL  nnnnn  AUTO/MANUAL
-                              PP 1.234e56  DIA nnnnnn   RUN nnnnn  */
+static const char * const type_name[BALL_TYPES] = { "BAS", "HVY", "PSN", "SEK" };
+
+static void hud_labels(void)
+{
+    uint8_t t;
+
+    SMS_printatXY(HUD_X, 1, "CASH");
+    SMS_printatXY(HUD_X, 4, "STAGE");
+    SMS_printatXY(HUD_X, 7, "PP");
+    SMS_printatXY(HUD_X, 10, "DIA");
+    SMS_printatXY(HUD_X, 13, "BALLS");
+    SMS_printatXY(HUD_X, 21, "RUN");
+    for (t = 0; t < BALL_TYPES; t++) {
+        /* ball icon: the sprite's tile (256 + type) used as a background tile */
+        SMS_setTileatXY(HUD_X, (uint8_t)(HUD_TYPES_Y + t),
+                        (uint16_t)(256u + gfx_ball_sprite(t)) | TILE_USE_SPRITE_PALETTE);
+        SMS_printatXY(HUD_X + 1u, (uint8_t)(HUD_TYPES_Y + t), type_name[t]);
+    }
+}
+
 static void draw_hud(void)
 {
     static BigNum shown_cash, shown_pp, shown_dia;
     static bool first = true;
-    uint8_t t;
+    char buf[12];
+    uint8_t t, n;
     uint16_t owned = 0;
 
-    print_bn(6, HUD_Y, BN_FMT_LEN, &run.cash, &shown_cash, first);
-    print_bn(3, HUD_Y + 2u, 10, &meta.pp, &shown_pp, first);
-    print_bn(18, HUD_Y + 2u, 6, &meta.diamonds, &shown_dia, first);
+    hud_bn(2, &run.cash, &shown_cash, first);
+    hud_bn(8, &meta.pp, &shown_pp, first);
+    hud_bn(11, &meta.diamonds, &shown_dia, first);
     first = false;
-    print_u16(27, HUD_Y + 2u, (uint16_t)(meta.prestiges + 1u));
-    for (t = 0; t < BALL_TYPES; t++) owned = (uint16_t)(owned + w.owned[t]);
-    print_u16(25, HUD_Y, run.stage);
-    print_u16(6, HUD_Y + 1u, owned);
-    print_u16(17, HUD_Y + 1u, w.nballs);
-    SMS_printatXY(24, HUD_Y + 1u, autobuy ? "  AUTO" : "MANUAL");
+    hud_u16(HUD_W, 5, run.stage);
+    hud_u16(HUD_W, 22, (uint16_t)(meta.prestiges + 1u));
+
+    for (t = 0; t < BALL_TYPES; t++) {
+        uint8_t y = (uint8_t)(HUD_TYPES_Y + t);
+        owned = (uint16_t)(owned + w.owned[t]);
+        if ((run.mods.unlocked >> t) & 1u) hud_u16(4, y, w.owned[t]);
+        else hud_right(4, y, "--");
+    }
+    n = u16_str(buf, owned);
+    buf[n++] = '/';
+    (void)u16_str(&buf[n], run.mods.ball_cap);
+    hud_right(HUD_W, 14, buf);
+
+    SMS_printatXY(HUD_X, 23, autobuy ? "AUTO" : "MAN ");
+    hud_u16(4, 23, w.nballs);
 }
 
 /* Debug cheat (Up): free balls, cycling through the unlocked types. */
@@ -210,13 +276,7 @@ void main(void)
     gfx_init();
     setup_world();
 
-    SMS_printatXY(0, HUD_Y, "CASH");
-    SMS_printatXY(19, HUD_Y, "STAGE");
-    SMS_printatXY(0, HUD_Y + 1u, "OWNED");
-    SMS_printatXY(12, HUD_Y + 1u, "REAL");
-    SMS_printatXY(0, HUD_Y + 2u, "PP");
-    SMS_printatXY(14, HUD_Y + 2u, "DIA");
-    SMS_printatXY(24, HUD_Y + 2u, "RUN");
+    hud_labels();
     draw_all();
 
     for (;;) {

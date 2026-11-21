@@ -6,10 +6,10 @@
 #ifndef BB_CONFIG_H
 #define BB_CONFIG_H
 
-/* Playfield in logical cells. 32x20 = 256x160 px on SMS with a bottom HUD.
-   (HUD position is still an open decision, see docs/design.md.) */
-#define GRID_W 32u
-#define GRID_H 20u
+/* Playfield in logical cells. 24x24 = 192x192 px on SMS, with the HUD in
+   an 8-column panel on the right (docs/design.md section 7). */
+#define GRID_W 24u
+#define GRID_H 24u
 
 #define CELL_UNITS   256
 #define FIELD_W_UNITS ((int16_t)(GRID_W * CELL_UNITS))

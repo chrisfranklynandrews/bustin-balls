@@ -31,7 +31,7 @@ void level_load_test(Field *f, uint8_t variant)
 
 /*
  * Stage 1: few bricks, but spanning the full width in two rows placed low
- * (rows 9 and 12), close to where balls spawn. With a single ball, width and
+ * (11 and 8 rows above the bottom edge), close to where balls spawn. With a single ball, width and
  * travel distance are what matter: a compact central block was rarely found
  * (slower than the full layout), and rows near the top cost a long round
  * trip per hit. Measured with the bot: all 8 seeds clear stage 1 in < 1 min.
@@ -42,9 +42,10 @@ static void level_first(Field *f)
 
     field_clear(f);
     for (x = 0; x < GRID_W; x = (uint8_t)(x + 2u))
-        (void)field_add_brick(f, x, 9, BRICK_LARGE, 0);
+        (void)field_add_brick(f, x, (uint8_t)(GRID_H - 11u), BRICK_LARGE, 0);
     for (x = 0; x < GRID_W; x = (uint8_t)(x + 2u))
-        (void)field_add_brick(f, x, 12, BRICK_RECT, x == 14u ? BI_CASH : 0u);
+        (void)field_add_brick(f, x, (uint8_t)(GRID_H - 8u), BRICK_RECT,
+                              x == GRID_W / 2u - 2u ? BI_CASH : 0u);
 }
 
 void level_load_stage(Field *f, uint16_t stage)

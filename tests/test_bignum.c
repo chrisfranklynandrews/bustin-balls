@@ -166,6 +166,33 @@ static void test_format(void)
     bn_max(&a);            bn_format(s, &a); CHECK_STR(s, "4.302e19737");
 }
 
+static void test_format_hud(void)
+{
+    BigNum a, b;
+    char s[BN_HUD_LEN];
+
+    a = bn(0u);            bn_format_hud(s, &a); CHECK_STR(s, "0");
+    a = bn(9999u);         bn_format_hud(s, &a); CHECK_STR(s, "9999");
+    a = bn(10000u);        bn_format_hud(s, &a); CHECK_STR(s, "10.00K");
+    a = bn(12345u);        bn_format_hud(s, &a); CHECK_STR(s, "12.34K");
+    a = bn(999999uL);      bn_format_hud(s, &a); CHECK_STR(s, "999.9K");
+    a = bn(1000000uL);     bn_format_hud(s, &a); CHECK_STR(s, "1.000M");
+    a = bn(1234567uL);     bn_format_hud(s, &a); CHECK_STR(s, "1.234M");
+    a = bn(0xFFFFFFFFuL);  bn_format_hud(s, &a); CHECK_STR(s, "4.294B");
+    a = bn(4000000000uL);
+    bn_add(&b, &a, &a);    bn_format_hud(s, &b); CHECK_STR(s, "8.000B");
+    bn_pow10(&a, 13u);     bn_format_hud(s, &a); CHECK_STR(s, "10.00T");
+    /* bn_pow10 truncates above 10^13, so some powers display just below */
+    bn_pow10(&a, 16u);     bn_format_hud(s, &a); CHECK_STR(s, "9.999q");
+    bn_pow10(&a, 20u);     bn_format_hud(s, &a); CHECK_STR(s, "99.99Q");
+    bn_pow10(&a, 21u);     bn_format_hud(s, &a); CHECK_STR(s, "1.000s");
+    bn_pow10(&a, 26u);     bn_format_hud(s, &a); CHECK_STR(s, "100.0S");
+    bn_pow10(&a, 27u);     bn_format_hud(s, &a); CHECK_STR(s, "999.9S");
+    bn_pow10(&a, 29u);     bn_format_hud(s, &a); CHECK_STR(s, "1.00e29");
+    bn_pow10(&a, 100u);    bn_format_hud(s, &a); CHECK_STR(s, "9.99e99");
+    bn_max(&a);            bn_format_hud(s, &a); CHECK_STR(s, "4.30e19737");
+}
+
 /*
  * Cross-platform check: thousands of pseudo-random operations folded into
  * one checksum. The golden value comes from the PC build; the Z80 build
@@ -235,4 +262,5 @@ void test_bignum(void)
     test_shr_q12();
     test_pow10();
     test_format();
+    test_format_hud();
 }

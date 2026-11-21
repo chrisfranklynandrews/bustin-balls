@@ -350,3 +350,41 @@ void bn_format(char *out, const BigNum *a)
     n = dec_digits(&out[6], exp10);
     out[6u + n] = '\0';
 }
+
+void bn_format_hud(char *out, const BigNum *a)
+{
+    static const char suffix[9] = { ' ', 'K', 'M', 'B', 'T', 'q', 'Q', 's', 'S' };
+    uint16_t mant, exp10;
+    uint8_t i, n, point;
+    char dg[4];
+
+    if (a->e == 0u && a->m < 10000uL) {
+        out[dec_digits(out, a->m)] = '\0';
+        return;
+    }
+    bn_to_sci(a, &mant, &exp10);                    /* exp10 >= 4 here */
+    dg[0] = (char)('0' + mant / 1000u);
+    dg[1] = (char)('0' + (mant / 100u) % 10u);
+    dg[2] = (char)('0' + (mant / 10u) % 10u);
+    dg[3] = (char)('0' + mant % 10u);
+
+    if (exp10 < 27u) {
+        /* 1-3 digits before the point, 4 significant in total */
+        point = (uint8_t)(exp10 % 3u + 1u);
+        n = 0;
+        for (i = 0; i < 4u; i++) {
+            if (i == point) out[n++] = '.';
+            out[n++] = dg[i];
+        }
+        out[n++] = suffix[exp10 / 3u];
+        out[n] = '\0';
+        return;
+    }
+    out[0] = dg[0];
+    out[1] = '.';
+    out[2] = dg[1];
+    out[3] = dg[2];
+    out[4] = 'e';
+    n = dec_digits(&out[5], exp10);
+    out[5u + n] = '\0';
+}

@@ -85,7 +85,10 @@ Not needed: the SMS build runs fast enough in Emulicious to play and judge the g
 - For when the numbers look right but we need to *see* if it's fun.
 
 ## Phase 7 — SMS presentation
-- HUD mockups → decide bottom vs. side; build it.
+- ✅ HUD mockups → **side HUD decided** (design.md §7): 192×192 playfield, 8-column panel on the right, suffix number format (K…S, then e-notation), short ball names BAS/HVY/PSN/SEK.
+- ✅ Core grid moved to 24×24: hidden-ball gain recalibrated to 1.4375 (0.90–1.06 of a full simulation); stage 1 anchored to the bottom edge; golden values updated (PC == Z80); bot curves unchanged from about minute 10, first wall still 14 min / stage 75 (design.md §7).
+- ✅ `bn_format_hud()`: K…S suffixes, e-notation from 10²⁷; tested on PC and Z80.
+- ✅ Side HUD built with placeholder layout: text and ball icons on palette 1, per-type counts with BAS/HVY/PSN/SEK.
 - Brick graphics: fill shades, outlines, diamond, cracks, hit flash.
 - Ball sprites + flicker/multiplexing strategy.
 - **Tile-ball experiment** (4×4 balls in 8×8 tiles, lookup table) — keep or drop depending on the result.

@@ -41,11 +41,12 @@ typedef struct {
  * Gain on hidden hits (8.8). Hidden hits always find an exposed brick, which
  * removes the bricks real balls would hit next, so real balls earn fewer
  * hidden hits than an all-real swarm would. Measured with `make pc-calib`
- * (design.md §2): without gain the pool delivered 0.67-0.83 of a full sim;
- * with 1.625 it's 0.90-1.07 across 32..255 owned and mixed types.
+ * (design.md §2): without gain the pool delivered 0.67-0.83 of a full sim.
+ * On the 24x24 field, 1.4375 gives 0.90-1.06 across 16..255 owned and mixed
+ * types (the 32x20 field needed 1.625).
  * Re-run pc-calib after changing ball speeds, layouts or hit rules.
  */
-#define AGG_GAIN 416u          /* 1.625 */
+#define AGG_GAIN 368u          /* 1.4375 */
 
 typedef struct {
     Field    field;
