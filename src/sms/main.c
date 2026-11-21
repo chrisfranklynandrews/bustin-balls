@@ -205,16 +205,26 @@ static void draw_dirty(void)
     }
 }
 
+/*
+ * The VDP shows at most 8 sprites per scanline and drops the ones later in
+ * the sprite table. Starting the table at a different ball each frame
+ * spreads the drop over all balls on a crowded line, so they flicker
+ * instead of one ball vanishing (design.md section 7).
+ */
 static void draw_balls(void)
 {
-    uint8_t i;
+    static uint8_t first = 0;
+    uint8_t n, i;
 
     SMS_initSprites();
-    for (i = 0; i < w.nballs; i++) {
+    if (w.nballs == 0u) return;
+    if (++first >= w.nballs) first = 0;
+    for (n = 0, i = first; n < w.nballs; n++) {
         const Ball *b = &w.balls[i];
         uint8_t px = (uint8_t)(((uint16_t)b->x >> 5) - 2u);
         uint8_t py = (uint8_t)(((uint16_t)b->y >> 5) - 2u);
         (void)SMS_addSprite(px, py, gfx_ball_sprite(b->type));
+        if (++i == w.nballs) i = 0;
     }
 }
 

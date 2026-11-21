@@ -267,6 +267,7 @@ Costs we accept:
 - The Pause button raises an NMI; SMSlib turns it into a flag that the main loop polls, so the menu never runs inside the interrupt.
 - **Balls — Decided (Phase 7, user, from the ball-art mockup):** a 4×4 grey sphere (light grey rim, dark grey shading) with a **2×2 core in the type colour**: Basic white, Heavy magenta, Poison green, Seeking yellow. Cyan was rejected for Seeking because it looks white on a moving ball; orange for Heavy sat too close to the gold cash outline. Poison's green deliberately matches the green "poisoned" outline. A fully tinted ball read best but needs a dark shade per type, which would leave little palette room for a fifth or sixth type; the core design costs one colour per type and one tile per type.
 - **Palette 1 budget:** black (sprite transparent / text background), white, light grey, dark grey, and one colour per type: 7 used, 9 free for the panel, effects and future types.
+- **Sprite limit — Built (Phase 7):** the VDP shows 8 sprites per scanline and drops the rest, which are the ones later in the sprite table. Each frame the table starts at the next ball, so on a crowded line the drop rotates through every ball on it: they flicker rather than one ball vanishing. With 12 real balls and a 192-line field this is rare.
 - **Background-tile balls** (if the tile-ball experiment is kept) are grey only, drawn with palette 1's two greys, so they read as secondary to the real balls.
 
 ### ROM layout and banked code — Decided (Phase 7)

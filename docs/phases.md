@@ -95,7 +95,7 @@ Not needed: the SMS build runs fast enough in Emulicious to play and judge the g
 - ✅ Art decided from mockups (design.md §3, §7): bricks in **bevel + cracks** (red / blue / steel, 13 colours); balls as grey spheres with a **2×2 type-colour core** (Basic white, Heavy magenta, Poison green, Seeking yellow).
 - ✅ Ball sprites and panel icons redrawn with the 2×2 core.
 - ✅ Brick graphics: bevel + cracks tiles, outlines, diamond, hit flash on a new crack, break debris. Tile generation moved to bank 2 (`src/sms/tiles.c`); bank 0 now has 1.8KB free.
-- Ball flicker/multiplexing strategy.
+- ✅ Sprite flicker: the sprite table starts at a different ball each frame, so more than 8 balls on a line flicker instead of one disappearing.
 - **Tile-ball experiment** (4×4 balls in 8×8 tiles, lookup table) — keep or drop depending on the result.
 - Input, shop interaction, pause menu (NMI-safe).
 
