@@ -23,7 +23,7 @@ static uint8_t cheapest_affordable(const Run *r, const World *w)
     return best;
 }
 
-uint8_t autoplay_meta(Meta *m)
+uint8_t autoplay_meta(Meta *m) BB_BANKED
 {
     BigNum price, best_price;
     uint8_t n = 0, i, best;
@@ -66,7 +66,7 @@ uint8_t autoplay_meta(Meta *m)
     return n;
 }
 
-uint8_t autoplay_step(Run *r, World *w, uint8_t max_buys)
+uint8_t autoplay_step(Run *r, World *w, uint8_t max_buys) BB_BANKED
 {
     uint8_t n = 0, opt;
 

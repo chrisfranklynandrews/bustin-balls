@@ -91,7 +91,7 @@ Progression lives separately from the definition:
 `EffectivePower = BasePower × run power upgrades × permanent multipliers` (same shape for speed).
 
 ### Starting types — Provisional
-HUD short names: **BAS**, **HVY**, **PSN**, **SEK**. The side HUD has room for a fifth type if the design calls for one. The limits on more types are elsewhere: each type gets at least one of the 12 real balls, and each needs a highlight colour in the sprite palette.
+HUD short names: **BAS**, **HVY**, **PSN**, **SEK**. The side HUD has room for a fifth type if the design calls for one. The limits on more types are elsewhere: each type gets at least one of the 12 real balls, and each needs a core colour in the sprite palette (§7 "Balls"; palette 1 has room).
 
 | Type | Ability | Notes |
 |---|---|---|
@@ -144,7 +144,7 @@ A given brick size is **always the same colour**, in every stage and every run. 
 
 ### Visual language — Provisional
 - **No HP numbers on bricks.**
-- **Fill:** the size's fixed colour; shade steps within that colour show damage. The white family uses cracks instead of shades.
+- **Fill — Decided (Phase 7, user, from the brick-art mockup): bevel + cracks.** Each size has a colour family of 3 shades: a highlight on the top and left edges, a body, and a shadow on the bottom and right edges. The family never changes with damage. Damage shows as black cracks, more per damage level (4 states). This keeps size = colour readable at all times, and needs 13 of the 16 brick colours (black, 3 × 3 family shades, with the steel highlight doubling as white, plus green, gold and the diamond's cyan), leaving 3 spare. Colour set: red / blue / steel for large / rect / small (to be confirmed on hardware). The rejected styles were darkening shades (a battered brick of any size ends up near-black) and a fill that drains like a health bar.
 - **Outline = status / property:**
   - **Green = poisoned** — Decided. Not a brick type set by the level designer: a *status* that appears when a poison ball hits a brick, showing it has been weakened.
   - **Gold = cash brick**: pays extra run currency. Set by the level.
@@ -246,8 +246,8 @@ Why the side panel:
 - **Vertical screen shake for free.** The VDP can exclude columns 24–31 from vertical scrolling, which is exactly this panel. Horizontal shake would move the HUD, because only the top two rows can be locked.
 
 Costs we accept:
-- **No mid-screen palette swap.** The HUD shares every scanline with the playfield, so a line interrupt can't give it its own colours. Instead, each tile picks its palette: bricks keep **palette 0** to themselves, and HUD tiles use **palette 1**, shared with the ball sprites. The balls need about 8 colours, which leaves about 7 for HUD text, the panel background and icons.
-- **The brick palette stays at 16 colours,** which is what any layout would have given. The current set already uses all 16 (black, white, 3 sizes × 4 damage shades, green, gold). New brick effects such as cracks in a new colour or a hit flash must reuse colours, or briefly rewrite a palette entry.
+- **No mid-screen palette swap.** The HUD shares every scanline with the playfield, so a line interrupt can't give it its own colours. Instead, each tile picks its palette: bricks keep **palette 0** to themselves, and HUD tiles use **palette 1**, shared with the ball sprites. Balls and text together use 7 colours (see "Balls" below), leaving 9 for the panel background, icons and effects.
+- **The brick palette stays at 16 colours,** which is what any layout would have given. The placeholder shades used all 16; the bevel + cracks style (§3) uses 13, with the hit flash reusing white and the cracks reusing black.
 - **Fewer cells: 576 instead of 640.** The core grid changes from 32×20 to 24×24. Golden test values, the hidden-ball calibration (`AGG_GAIN`, `make pc-calib`), stage layouts and the bot curves all need redoing.
 - **8-character values.** Numbers use the suffix format in §4, which fits.
 
@@ -260,7 +260,24 @@ Costs we accept:
   - **The game keeps running while the menu is open** (user decision: it's an idle game), with the balls hidden. The exception is between runs: after a prestige nothing runs until the menu closes and the next run starts.
   - The menu draws 3 rows per frame and formats at most one big number per frame, so opening it never stalls the game.
 - The Pause button raises an NMI; SMSlib turns it into a flag that the main loop polls, so the menu never runs inside the interrupt.
-- Balls: tiny greyscale spheres. The coloured highlight is optional, perhaps only for special types.
+- **Balls — Decided (Phase 7, user, from the ball-art mockup):** a 4×4 grey sphere (light grey rim, dark grey shading) with a **2×2 core in the type colour**: Basic white, Heavy magenta, Poison green, Seeking yellow. Cyan was rejected for Seeking because it looks white on a moving ball; orange for Heavy sat too close to the gold cash outline. Poison's green deliberately matches the green "poisoned" outline. A fully tinted ball read best but needs a dark shade per type, which would leave little palette room for a fifth or sixth type; the core design costs one colour per type and one tile per type.
+- **Palette 1 budget:** black (sprite transparent / text background), white, light grey, dark grey, and one colour per type: 7 used, 9 free for the panel, effects and future types.
+- **Background-tile balls** (if the tile-ball experiment is kept) are grey only, drawn with palette 1's two greys, so they read as secondary to the real balls.
+
+### ROM layout and banked code — Decided (Phase 7)
+SDCC `__banked` code, following the devkitSMS layout. Only **bank 0 (0x0000–0x3FFF) is always mapped**. Slot 1 (0x4000–0x7FFF) is paged to whichever code bank a banked call needs, by SDCC's trampoline in bank 0. Slot 2 (0x8000–0xBFFF) stays free for banked data later (fonts, tiles, levels).
+
+| ROM bank | Contents (Makefile `SMS_BANK*_SRC`) | Used / free |
+|---|---|---|
+| 0 (fixed) | crt0, SMSlib, simulation (`world`, `field`, `rng`), main loop, `gfx`, `text`, `panel` | 15.1KB, 1.3KB free |
+| 1 | `bignum`, `economy`, `prestige`, `levels`, `autoplay` | 12.3KB, 3.4KB free (SEGA/SDSC headers sit just below 0x8000) |
+| 2 | `menu` | 4.3KB, 11.7KB free |
+
+- **Rule:** every public function of a banked module carries `BB_BANKED` in its header and definition. It expands to `__banked` only in the SMS build, so the PC and Z80 test builds are unchanged. `make lint` fails if a banked header has a prototype without it.
+- **Rule:** per-frame hot code stays in bank 0. A banked call costs a trampoline (a few hundred T-states), which is fine for the economy (5 times a second), purchases and menus, but not per ball or per brick.
+- **Rule:** a banked module may pass pointers to its own constant data (strings, tables) only to bank-0 functions. A call into a *different* bank pages the caller's data out.
+- `tools/check-map.sh map banked` fails the build if bank 0 goes past 0x4000 or a code bank overflows. The linker doesn't warn about either.
+- Bank 0 is the tight one. The next candidates to move out are `gfx_init` (runs once) and the rarely-used parts of `panel`.
 
 ### Ball rendering on SMS — Provisional
 | Layer | Technique |

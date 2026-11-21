@@ -45,7 +45,7 @@ typedef struct {
     uint8_t  bulk;                    /* 0: x1 only, 1: x10, 2: x20, 3: MAX (UI) */
 } RunMods;
 
-void econ_mods_default(RunMods *m);
+void econ_mods_default(RunMods *m) BB_BANKED;
 
 typedef struct {
     RunMods  mods;
@@ -68,47 +68,47 @@ typedef struct {
 
 /* New run: no cash, start stage, free Basic ball(s), layout loaded.
    mods may be NULL (no bonuses). */
-void econ_new_run(Run *r, World *w, const RunMods *mods);
+void econ_new_run(Run *r, World *w, const RunMods *mods) BB_BANKED;
 
 /* Folds destroyed bricks into cash/diamonds. Call a few times per second. */
-void econ_collect(Run *r, World *w);
+void econ_collect(Run *r, World *w) BB_BANKED;
 
 /* Call when the field is empty: next stage, new layout, tougher bricks. */
-void econ_next_stage(Run *r, World *w);
+void econ_next_stage(Run *r, World *w) BB_BANKED;
 
-bool econ_can_buy_ball(const Run *r, const World *w, uint8_t type);
-bool econ_buy_ball(Run *r, World *w, uint8_t type);
-bool econ_upgrade_maxed(const Run *r, uint8_t type, uint8_t kind);
-bool econ_can_buy_upgrade(const Run *r, uint8_t type, uint8_t kind);
-bool econ_buy_upgrade(Run *r, World *w, uint8_t type, uint8_t kind);
+bool econ_can_buy_ball(const Run *r, const World *w, uint8_t type) BB_BANKED;
+bool econ_buy_ball(Run *r, World *w, uint8_t type) BB_BANKED;
+bool econ_upgrade_maxed(const Run *r, uint8_t type, uint8_t kind) BB_BANKED;
+bool econ_can_buy_upgrade(const Run *r, uint8_t type, uint8_t kind) BB_BANKED;
+bool econ_buy_upgrade(Run *r, World *w, uint8_t type, uint8_t kind) BB_BANKED;
 
 /* Buys up to `qty` of the same thing (1, 10, 20; 255 = as many as possible).
    Returns how many were bought. Each one is a normal single purchase, so a
    bulk buy costs exactly the sum of the individual prices. */
-uint8_t econ_buy_ball_n(Run *r, World *w, uint8_t type, uint8_t qty);
-uint8_t econ_buy_upgrade_n(Run *r, World *w, uint8_t type, uint8_t kind, uint8_t qty);
+uint8_t econ_buy_ball_n(Run *r, World *w, uint8_t type, uint8_t qty) BB_BANKED;
+uint8_t econ_buy_upgrade_n(Run *r, World *w, uint8_t type, uint8_t kind, uint8_t qty) BB_BANKED;
 
 /* Fixed-point helpers shared with prestige.c */
-void econ_fixed(BigNum *out, uint32_t whole);
+void econ_fixed(BigNum *out, uint32_t whole) BB_BANKED;
 /* out = p0 * g^n (g in Q4.12), truncated at each step */
-void econ_grown(BigNum *out, uint16_t p0, uint16_t g, uint16_t n);
+void econ_grown(BigNum *out, uint16_t p0, uint16_t g, uint16_t n) BB_BANKED;
 /* r = a * b for two fixed-point values */
-void econ_mul_fixed(BigNum *r, const BigNum *a, const BigNum *b);
+void econ_mul_fixed(BigNum *r, const BigNum *a, const BigNum *b) BB_BANKED;
 
 /* Formats an economy big number (cash, price...) for display, dropping the
    fraction: out must hold BN_FMT_LEN chars. */
-void econ_format(char *out, const BigNum *a);
+void econ_format(char *out, const BigNum *a) BB_BANKED;
 /* Same, in the HUD format (bn_format_hud): out must hold BN_HUD_LEN chars. */
-void econ_format_hud(char *out, const BigNum *a);
+void econ_format_hud(char *out, const BigNum *a) BB_BANKED;
 
 /* Ball speed (units per tick) for a type at an upgrade level. */
-uint8_t econ_speed_for(uint8_t type, uint8_t level);
+uint8_t econ_speed_for(uint8_t type, uint8_t level) BB_BANKED;
 
 /* Recomputes every cached value from the persistent state and pushes speed
    and damage into the world. Slow (big-number maths): only after loading. */
-void econ_refresh(Run *r, World *w);
+void econ_refresh(Run *r, World *w) BB_BANKED;
 
 /* Order-sensitive digest of the run state, for PC-vs-Z80 cross-checks. */
-uint16_t econ_checksum(const Run *r);
+uint16_t econ_checksum(const Run *r) BB_BANKED;
 
 #endif

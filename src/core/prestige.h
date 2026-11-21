@@ -39,7 +39,7 @@ typedef struct {
     uint16_t best_stage;
 } Meta;
 
-void     meta_init(Meta *m);
+void     meta_init(Meta *m) BB_BANKED;
 
 /*
  * PP for ending a run at `stage` (fixed point): 1.1^(stage - 25), 0 below
@@ -48,40 +48,40 @@ void     meta_init(Meta *m);
  * prestige point at the wall (15-30 min in run 1). A quadratic formula made
  * very short runs optimal ("prestige spam", Phase 5 bot).
  */
-void     prestige_points(uint16_t stage, BigNum *out);
+void     prestige_points(uint16_t stage, BigNum *out) BB_BANKED;
 
 /* Run modifiers for the next run. */
-void     meta_mods(const Meta *m, RunMods *out);
+void     meta_mods(const Meta *m, RunMods *out) BB_BANKED;
 /* Starts a run with the current permanent bonuses. */
-void     meta_start_run(const Meta *m, Run *r, World *w);
+void     meta_start_run(const Meta *m, Run *r, World *w) BB_BANKED;
 /* Moves diamonds collected in the run into the bank (call after econ_collect). */
-void     meta_bank(Meta *m, Run *r);
+void     meta_bank(Meta *m, Run *r) BB_BANKED;
 /* Re-applies permanent bonuses to the run in progress (e.g. after a diamond
    unlock mid-run). Slow: big-number maths. */
-void     meta_reapply(const Meta *m, Run *r, World *w);
+void     meta_reapply(const Meta *m, Run *r, World *w) BB_BANKED;
 
-bool     meta_can_prestige(const Run *r);
+bool     meta_can_prestige(const Run *r) BB_BANKED;
 /*
  * Ends the run: banks PP and diamonds. Returns false (and does nothing) below
  * PRESTIGE_MIN_STAGE. The caller then lets the player spend PP and diamonds
  * and calls meta_start_run, so every purchase (head start, starting balls...)
  * applies to the next run. Run and World are stale until then.
  */
-bool     meta_end_run(Meta *m, Run *r, World *w);
+bool     meta_end_run(Meta *m, Run *r, World *w) BB_BANKED;
 /* meta_end_run + meta_start_run, with no shopping in between. */
-void     meta_prestige(Meta *m, Run *r, World *w);
+void     meta_prestige(Meta *m, Run *r, World *w) BB_BANKED;
 
 /* Prestige shop */
-bool     meta_upgrade_maxed(const Meta *m, uint8_t pu);
-void     meta_upgrade_price(const Meta *m, uint8_t pu, BigNum *out);
-bool     meta_buy_upgrade(Meta *m, uint8_t pu);
+bool     meta_upgrade_maxed(const Meta *m, uint8_t pu) BB_BANKED;
+void     meta_upgrade_price(const Meta *m, uint8_t pu, BigNum *out) BB_BANKED;
+bool     meta_buy_upgrade(Meta *m, uint8_t pu) BB_BANKED;
 
 /* Diamond shop */
-void     meta_unlock_price(uint8_t type, BigNum *out);
-bool     meta_buy_unlock(Meta *m, uint8_t type);
-void     meta_star_price(const Meta *m, uint8_t type, BigNum *out);
-bool     meta_buy_star(Meta *m, uint8_t type);
+void     meta_unlock_price(uint8_t type, BigNum *out) BB_BANKED;
+bool     meta_buy_unlock(Meta *m, uint8_t type) BB_BANKED;
+void     meta_star_price(const Meta *m, uint8_t type, BigNum *out) BB_BANKED;
+bool     meta_buy_star(Meta *m, uint8_t type) BB_BANKED;
 
-uint16_t meta_checksum(const Meta *m);
+uint16_t meta_checksum(const Meta *m) BB_BANKED;
 
 #endif

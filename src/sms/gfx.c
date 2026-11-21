@@ -22,12 +22,14 @@ static const uint8_t bg_palette[16] = {
 static const uint8_t fill_base[BRICK_SIZES] = { 2u, 6u, 10u };
 
 /*
- * Sprite palette: 0 transparent, 2-4 ball greys, 1/5/6/7 per-type highlights
- * (basic white, poison green, seeking cyan, heavy orange). Debug tints for now.
+ * Sprite palette (palette 1, shared with panel text; design.md section 7
+ * "Balls"): 0 transparent / text background, 1 white, 2 light grey, 3 dark
+ * grey, then type cores 1/7/5/6 (basic white, heavy magenta, poison green,
+ * seeking yellow). 4 and 8-15 are free.
  */
 static const uint8_t spr_palette[16] = {
     RGB(0,0,0), RGB(3,3,3), RGB(2,2,2), RGB(1,1,1),
-    RGB(1,1,1), RGB(0,3,0), RGB(0,3,3), RGB(3,1,0),
+    0,          RGB(0,3,0), RGB(3,3,0), RGB(3,0,3),
     0,0,0,0,0,0,0,0,
 };
 static const uint8_t ball_highlight[BALL_TYPES] = { 1u, 7u, 5u, 6u };
@@ -96,12 +98,13 @@ static uint16_t brick_tile_index(uint8_t part, uint8_t state, uint8_t outline)
     return (uint16_t)(TILE_BRICK_BASE + ((uint16_t)(outline * STATES + state) * PARTS) + part);
 }
 
-/* 4x4 ball in the top-left of an 8x8 sprite tile. 0 = transparent, 9 = highlight. */
+/* 4x4 ball in the top-left of an 8x8 sprite tile: grey rim, 2x2 core in the
+   type colour. 0 = transparent, 9 = type colour. */
 static const uint8_t ball_px[4][4] = {
     { 0, 2, 2, 0 },
-    { 2, 9, 2, 3 },
-    { 2, 2, 3, 4 },
-    { 0, 3, 4, 0 },
+    { 2, 9, 9, 3 },
+    { 2, 9, 9, 3 },
+    { 0, 3, 3, 0 },
 };
 
 /* All ball tiles, uploaded in one go to a constant address (see gfx_init). */

@@ -1,6 +1,6 @@
 #include "levels.h"
 
-void level_load_test(Field *f, uint8_t variant)
+void level_load_test(Field *f, uint8_t variant) BB_BANKED
 {
     uint8_t x, n = 0;
     uint8_t shift = (uint8_t)(variant & 1u);
@@ -48,7 +48,7 @@ static void level_first(Field *f)
                               x == GRID_W / 2u - 2u ? BI_CASH : 0u);
 }
 
-void level_load_stage(Field *f, uint16_t stage)
+void level_load_stage(Field *f, uint16_t stage) BB_BANKED
 {
     if (stage <= 1u) level_first(f);
     else level_load_test(f, (uint8_t)stage);

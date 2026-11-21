@@ -15,4 +15,17 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+/*
+ * BB_BANKED marks functions of modules that the SMS ROM puts in a switchable
+ * code bank (Makefile: SMS_BANK1_SRC, SMS_BANK2_SRC). There, calls go through
+ * SDCC's bank-switching trampoline. Empty in every other build. Every public
+ * function of a banked module must carry it, in the header and the
+ * definition (`make lint` checks the headers).
+ */
+#ifdef BB_SMS_BANKED
+#define BB_BANKED __banked
+#else
+#define BB_BANKED
+#endif
+
 #endif

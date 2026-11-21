@@ -64,30 +64,30 @@ static uint16_t lead4(const char *d)
                       + (uint16_t)(d[2] - '0') * 10u + (uint16_t)(d[3] - '0'));
 }
 
-void bn_zero(BigNum *r)
+void bn_zero(BigNum *r) BB_BANKED
 {
     r->m = 0;
     r->e = 0;
 }
 
-void bn_max(BigNum *r)
+void bn_max(BigNum *r) BB_BANKED
 {
     r->m = 0xFFFFFFFFuL;
     r->e = E_MAX;
 }
 
-void bn_from_u32(BigNum *r, uint32_t v)
+void bn_from_u32(BigNum *r, uint32_t v) BB_BANKED
 {
     r->m = v;
     r->e = 0;
 }
 
-bool bn_is_zero(const BigNum *a)
+bool bn_is_zero(const BigNum *a) BB_BANKED
 {
     return a->m == 0u;
 }
 
-uint32_t bn_to_u32(const BigNum *a)
+uint32_t bn_to_u32(const BigNum *a) BB_BANKED
 {
     return a->e ? 0xFFFFFFFFuL : a->m;
 }
@@ -135,7 +135,7 @@ static void bn_norm(BigNum *r, uint32_t hi, uint32_t lo, uint32_t e)
     r->e = (uint16_t)e;
 }
 
-int8_t bn_cmp(const BigNum *a, const BigNum *b)
+int8_t bn_cmp(const BigNum *a, const BigNum *b) BB_BANKED
 {
     /* canonical form: larger exponent always means larger value */
     if (a->e != b->e) return a->e > b->e ? 1 : -1;
@@ -143,7 +143,7 @@ int8_t bn_cmp(const BigNum *a, const BigNum *b)
     return 0;
 }
 
-void bn_add(BigNum *r, const BigNum *a, const BigNum *b)
+void bn_add(BigNum *r, const BigNum *a, const BigNum *b) BB_BANKED
 {
     const BigNum *t;
     uint16_t d;
@@ -162,7 +162,7 @@ void bn_add(BigNum *r, const BigNum *a, const BigNum *b)
     bn_norm(r, sum < mb ? 1u : 0u, sum, e);
 }
 
-void bn_sub(BigNum *r, const BigNum *a, const BigNum *b)
+void bn_sub(BigNum *r, const BigNum *a, const BigNum *b) BB_BANKED
 {
     uint16_t d;
     uint32_t mb;
@@ -205,7 +205,7 @@ static void mul32x32(uint32_t a, uint32_t b, uint32_t *hi, uint32_t *lo)
     *hi = hh + (mid >> 16);
 }
 
-void bn_mul(BigNum *r, const BigNum *a, const BigNum *b)
+void bn_mul(BigNum *r, const BigNum *a, const BigNum *b) BB_BANKED
 {
     uint32_t hi, lo;
     uint32_t e = (uint32_t)a->e + b->e;
@@ -214,19 +214,19 @@ void bn_mul(BigNum *r, const BigNum *a, const BigNum *b)
     bn_norm(r, hi, lo, e);
 }
 
-void bn_mul_u16(BigNum *r, const BigNum *a, uint16_t k)
+void bn_mul_u16(BigNum *r, const BigNum *a, uint16_t k) BB_BANKED
 {
     BigNum t;
     bn_from_u32(&t, k);
     bn_mul(r, a, &t);
 }
 
-void bn_shl(BigNum *r, const BigNum *a, uint16_t k)
+void bn_shl(BigNum *r, const BigNum *a, uint16_t k) BB_BANKED
 {
     bn_norm(r, 0u, a->m, (uint32_t)a->e + k);
 }
 
-void bn_shr(BigNum *r, const BigNum *a, uint16_t k)
+void bn_shr(BigNum *r, const BigNum *a, uint16_t k) BB_BANKED
 {
     if (a->e >= k) {
         /* still canonical: e > 0 keeps the normalised mantissa, e == 0 is exact */
@@ -239,13 +239,13 @@ void bn_shr(BigNum *r, const BigNum *a, uint16_t k)
     }
 }
 
-void bn_mul_q12(BigNum *r, const BigNum *a, uint16_t q)
+void bn_mul_q12(BigNum *r, const BigNum *a, uint16_t q) BB_BANKED
 {
     bn_mul_u16(r, a, q);
     bn_shr(r, r, 12u);
 }
 
-void bn_pow10(BigNum *r, uint16_t n)
+void bn_pow10(BigNum *r, uint16_t n) BB_BANKED
 {
     BigNum acc;
     uint8_t k;
@@ -262,7 +262,7 @@ void bn_pow10(BigNum *r, uint16_t n)
  * floor(a / p), saturating to 0xFFFFFFFF when the quotient needs more than 32 bits.
  * Restoring long division on normalised mantissas.
  */
-uint32_t bn_div_u32(const BigNum *a, const BigNum *p)
+uint32_t bn_div_u32(const BigNum *a, const BigNum *p) BB_BANKED
 {
     uint32_t ma = a->m, mp = p->m;
     int32_t ea = (int32_t)a->e, ep = (int32_t)p->e;
@@ -292,7 +292,7 @@ uint32_t bn_div_u32(const BigNum *a, const BigNum *p)
     return q;
 }
 
-void bn_to_sci(const BigNum *a, uint16_t *mant4, uint16_t *exp10)
+void bn_to_sci(const BigNum *a, uint16_t *mant4, uint16_t *exp10) BB_BANKED
 {
     uint16_t d;
     char dg[10];
@@ -331,7 +331,7 @@ void bn_to_sci(const BigNum *a, uint16_t *mant4, uint16_t *exp10)
     }
 }
 
-void bn_format(char *out, const BigNum *a)
+void bn_format(char *out, const BigNum *a) BB_BANKED
 {
     uint16_t mant, exp10;
     uint8_t n;
@@ -351,7 +351,7 @@ void bn_format(char *out, const BigNum *a)
     out[6u + n] = '\0';
 }
 
-void bn_format_hud(char *out, const BigNum *a)
+void bn_format_hud(char *out, const BigNum *a) BB_BANKED
 {
     static const char suffix[9] = { ' ', 'K', 'M', 'B', 'T', 'q', 'Q', 's', 'S' };
     uint16_t mant, exp10;

@@ -39,20 +39,20 @@ static const uint16_t reward0[BRICK_SIZES] = { 1u, 2u, 5u };
  * starting values (an integer reward of 1 * 1.12 would truncate back to 1
  * every stage, forever). Display with econ_format().
  */
-void econ_fixed(BigNum *out, uint32_t whole)
+void econ_fixed(BigNum *out, uint32_t whole) BB_BANKED
 {
     bn_from_u32(out, whole);
     bn_shl(out, out, ECON_FRAC_BITS);
 }
 #define fixed econ_fixed
 
-void econ_mul_fixed(BigNum *r, const BigNum *a, const BigNum *b)
+void econ_mul_fixed(BigNum *r, const BigNum *a, const BigNum *b) BB_BANKED
 {
     bn_mul(r, a, b);
     bn_shr(r, r, ECON_FRAC_BITS);
 }
 
-void econ_mods_default(RunMods *m)
+void econ_mods_default(RunMods *m) BB_BANKED
 {
     uint8_t t;
     for (t = 0; t < BALL_TYPES; t++) econ_fixed(&m->power_mult[t], 1u);
@@ -64,28 +64,28 @@ void econ_mods_default(RunMods *m)
     m->bulk = 3;
 }
 
-void econ_format(char *out, const BigNum *a)
+void econ_format(char *out, const BigNum *a) BB_BANKED
 {
     BigNum whole;
     bn_shr(&whole, a, ECON_FRAC_BITS);
     bn_format(out, &whole);
 }
 
-void econ_format_hud(char *out, const BigNum *a)
+void econ_format_hud(char *out, const BigNum *a) BB_BANKED
 {
     BigNum whole;
     bn_shr(&whole, a, ECON_FRAC_BITS);
     bn_format_hud(out, &whole);
 }
 
-uint8_t econ_speed_for(uint8_t type, uint8_t level)
+uint8_t econ_speed_for(uint8_t type, uint8_t level) BB_BANKED
 {
     uint16_t s = (uint16_t)((uint16_t)ball_base_speed[type] * (uint16_t)(SPEED_STEP_DIV + level) / SPEED_STEP_DIV);
     return s > 255u ? 255u : (uint8_t)s;
 }
 
 /* price after n steps of growth from p0: p0 * g^n, truncated at each step */
-void econ_grown(BigNum *out, uint16_t p0, uint16_t g, uint16_t n)
+void econ_grown(BigNum *out, uint16_t p0, uint16_t g, uint16_t n) BB_BANKED
 {
     fixed(out, p0);
     while (n--) bn_mul_q12(out, out, g);
@@ -133,7 +133,7 @@ static void calc_stage(Run *r)
     calc_paid(r);
 }
 
-void econ_refresh(Run *r, World *w)
+void econ_refresh(Run *r, World *w) BB_BANKED
 {
     uint8_t t, k;
 
@@ -147,7 +147,7 @@ void econ_refresh(Run *r, World *w)
     push_all(r, w);
 }
 
-void econ_new_run(Run *r, World *w, const RunMods *mods)
+void econ_new_run(Run *r, World *w, const RunMods *mods) BB_BANKED
 {
     uint8_t t, k;
 
@@ -173,7 +173,7 @@ void econ_new_run(Run *r, World *w, const RunMods *mods)
     world_set_owned(w, BALL_BASIC, r->mods.start_balls);   /* the free one(s) */
 }
 
-void econ_collect(Run *r, World *w)
+void econ_collect(Run *r, World *w) BB_BANKED
 {
     uint16_t kills[BRICK_SIZES], cash_kills[BRICK_SIZES], diamonds;
     BigNum earned;
@@ -195,7 +195,7 @@ void econ_collect(Run *r, World *w)
     r->diamonds += diamonds;
 }
 
-void econ_next_stage(Run *r, World *w)
+void econ_next_stage(Run *r, World *w) BB_BANKED
 {
     uint8_t s;
 
@@ -219,14 +219,14 @@ static uint16_t total_owned(const World *w)
     return n;
 }
 
-bool econ_can_buy_ball(const Run *r, const World *w, uint8_t type)
+bool econ_can_buy_ball(const Run *r, const World *w, uint8_t type) BB_BANKED
 {
     return ((r->mods.unlocked >> type) & 1u)
         && total_owned(w) < r->mods.ball_cap
         && bn_cmp(&r->cash, &r->ball_price[type]) >= 0;
 }
 
-bool econ_buy_ball(Run *r, World *w, uint8_t type)
+bool econ_buy_ball(Run *r, World *w, uint8_t type) BB_BANKED
 {
     if (!econ_can_buy_ball(r, w, type)) return false;
     bn_sub(&r->cash, &r->cash, &r->ball_price[type]);
@@ -236,7 +236,7 @@ bool econ_buy_ball(Run *r, World *w, uint8_t type)
     return true;
 }
 
-bool econ_upgrade_maxed(const Run *r, uint8_t type, uint8_t kind)
+bool econ_upgrade_maxed(const Run *r, uint8_t type, uint8_t kind) BB_BANKED
 {
     uint8_t lv = r->level[type][kind];
     if (lv >= UPG_LEVEL_MAX) return true;
@@ -244,14 +244,14 @@ bool econ_upgrade_maxed(const Run *r, uint8_t type, uint8_t kind)
     return kind == UPG_SPEED && econ_speed_for(type, lv) == 255u;
 }
 
-bool econ_can_buy_upgrade(const Run *r, uint8_t type, uint8_t kind)
+bool econ_can_buy_upgrade(const Run *r, uint8_t type, uint8_t kind) BB_BANKED
 {
     return ((r->mods.unlocked >> type) & 1u)
         && !econ_upgrade_maxed(r, type, kind)
         && bn_cmp(&r->cash, &r->upg_price[type][kind]) >= 0;
 }
 
-bool econ_buy_upgrade(Run *r, World *w, uint8_t type, uint8_t kind)
+bool econ_buy_upgrade(Run *r, World *w, uint8_t type, uint8_t kind) BB_BANKED
 {
     if (!econ_can_buy_upgrade(r, type, kind)) return false;
     bn_sub(&r->cash, &r->cash, &r->upg_price[type][kind]);
@@ -262,14 +262,14 @@ bool econ_buy_upgrade(Run *r, World *w, uint8_t type, uint8_t kind)
     return true;
 }
 
-uint8_t econ_buy_ball_n(Run *r, World *w, uint8_t type, uint8_t qty)
+uint8_t econ_buy_ball_n(Run *r, World *w, uint8_t type, uint8_t qty) BB_BANKED
 {
     uint8_t n = 0;
     while (n < qty && econ_buy_ball(r, w, type)) n++;
     return n;
 }
 
-uint8_t econ_buy_upgrade_n(Run *r, World *w, uint8_t type, uint8_t kind, uint8_t qty)
+uint8_t econ_buy_upgrade_n(Run *r, World *w, uint8_t type, uint8_t kind, uint8_t qty) BB_BANKED
 {
     uint8_t n = 0;
     while (n < qty && econ_buy_upgrade(r, w, type, kind)) n++;
@@ -288,7 +288,7 @@ static uint16_t mix_bn(uint16_t h, const BigNum *a)
     return mix(h, a->e);
 }
 
-uint16_t econ_checksum(const Run *r)
+uint16_t econ_checksum(const Run *r) BB_BANKED
 {
     uint16_t h = 0;
     uint8_t t, k;

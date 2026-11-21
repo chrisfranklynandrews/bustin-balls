@@ -24,7 +24,7 @@ static const uint16_t unlock_price[BALL_TYPES] = { 0u, 25u, 75u, 150u };
 
 /* ======================================================================== */
 
-void meta_init(Meta *m)
+void meta_init(Meta *m) BB_BANKED
 {
     uint8_t i;
 
@@ -37,7 +37,7 @@ void meta_init(Meta *m)
     m->best_stage = 0;
 }
 
-void prestige_points(uint16_t stage, BigNum *out)
+void prestige_points(uint16_t stage, BigNum *out) BB_BANKED
 {
     if (stage < PRESTIGE_MIN_STAGE) {
         bn_zero(out);
@@ -52,7 +52,7 @@ static void factor(BigNum *f, uint16_t mult, uint8_t n)
     econ_grown(f, 1u, mult, n);
 }
 
-void meta_mods(const Meta *m, RunMods *out)
+void meta_mods(const Meta *m, RunMods *out) BB_BANKED
 {
     BigNum dmg, star;
     uint16_t cap;
@@ -72,14 +72,14 @@ void meta_mods(const Meta *m, RunMods *out)
     out->bulk = m->level[PU_BULK];
 }
 
-void meta_start_run(const Meta *m, Run *r, World *w)
+void meta_start_run(const Meta *m, Run *r, World *w) BB_BANKED
 {
     RunMods mods;
     meta_mods(m, &mods);
     econ_new_run(r, w, &mods);
 }
 
-void meta_reapply(const Meta *m, Run *r, World *w)
+void meta_reapply(const Meta *m, Run *r, World *w) BB_BANKED
 {
     uint16_t start = r->mods.start_stage;   /* the run already started */
     meta_mods(m, &r->mods);
@@ -87,7 +87,7 @@ void meta_reapply(const Meta *m, Run *r, World *w)
     econ_refresh(r, w);
 }
 
-void meta_bank(Meta *m, Run *r)
+void meta_bank(Meta *m, Run *r) BB_BANKED
 {
     if (r->diamonds) {
         BigNum d;
@@ -97,12 +97,12 @@ void meta_bank(Meta *m, Run *r)
     }
 }
 
-bool meta_can_prestige(const Run *r)
+bool meta_can_prestige(const Run *r) BB_BANKED
 {
     return r->stage >= PRESTIGE_MIN_STAGE;
 }
 
-bool meta_end_run(Meta *m, Run *r, World *w)
+bool meta_end_run(Meta *m, Run *r, World *w) BB_BANKED
 {
     BigNum pts;
 
@@ -116,12 +116,12 @@ bool meta_end_run(Meta *m, Run *r, World *w)
     return true;
 }
 
-void meta_prestige(Meta *m, Run *r, World *w)
+void meta_prestige(Meta *m, Run *r, World *w) BB_BANKED
 {
     if (meta_end_run(m, r, w)) meta_start_run(m, r, w);
 }
 
-bool meta_upgrade_maxed(const Meta *m, uint8_t pu)
+bool meta_upgrade_maxed(const Meta *m, uint8_t pu) BB_BANKED
 {
     if (m->level[pu] >= pu_max[pu]) return true;
     /* capacity stops being useful once it reaches OWNED_MAX */
@@ -129,12 +129,12 @@ bool meta_upgrade_maxed(const Meta *m, uint8_t pu)
         && BALL_CAP_START + (uint16_t)m->level[pu] * BALL_CAP_STEP >= OWNED_MAX;
 }
 
-void meta_upgrade_price(const Meta *m, uint8_t pu, BigNum *out)
+void meta_upgrade_price(const Meta *m, uint8_t pu, BigNum *out) BB_BANKED
 {
     econ_grown(out, pu_price0[pu], pu_growth[pu], m->level[pu]);
 }
 
-bool meta_buy_upgrade(Meta *m, uint8_t pu)
+bool meta_buy_upgrade(Meta *m, uint8_t pu) BB_BANKED
 {
     BigNum price;
 
@@ -146,12 +146,12 @@ bool meta_buy_upgrade(Meta *m, uint8_t pu)
     return true;
 }
 
-void meta_unlock_price(uint8_t type, BigNum *out)
+void meta_unlock_price(uint8_t type, BigNum *out) BB_BANKED
 {
     econ_fixed(out, unlock_price[type]);
 }
 
-bool meta_buy_unlock(Meta *m, uint8_t type)
+bool meta_buy_unlock(Meta *m, uint8_t type) BB_BANKED
 {
     BigNum price;
 
@@ -163,12 +163,12 @@ bool meta_buy_unlock(Meta *m, uint8_t type)
     return true;
 }
 
-void meta_star_price(const Meta *m, uint8_t type, BigNum *out)
+void meta_star_price(const Meta *m, uint8_t type, BigNum *out) BB_BANKED
 {
     econ_grown(out, STAR_PRICE0, STAR_GROWTH, m->stars[type]);
 }
 
-bool meta_buy_star(Meta *m, uint8_t type)
+bool meta_buy_star(Meta *m, uint8_t type) BB_BANKED
 {
     BigNum price;
 
@@ -185,7 +185,7 @@ static uint16_t mix(uint16_t h, uint16_t v)
     return (uint16_t)(((uint16_t)(h << 1) | (uint16_t)(h >> 15)) ^ v);
 }
 
-uint16_t meta_checksum(const Meta *m)
+uint16_t meta_checksum(const Meta *m) BB_BANKED
 {
     uint16_t h = 0;
     uint8_t i;

@@ -12,12 +12,12 @@
 
 #include "bb_types.h"
 
-bool menu_is_open(void);
+bool menu_is_open(void) BB_BANKED;
 /* True after prestiging, until the menu closes: no run in progress. */
-bool menu_between_runs(void);
-void menu_open(void);
-void menu_close(void);
+bool menu_between_runs(void) BB_BANKED;
+void menu_open(void) BB_BANKED;
+void menu_close(void) BB_BANKED;
 /* Input and incremental drawing for one frame. May close the menu. */
-void menu_frame(uint16_t pressed);
+void menu_frame(uint16_t pressed) BB_BANKED;
 
 #endif

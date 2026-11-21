@@ -55,8 +55,8 @@ static char     slot_str[SLOTS][BN_HUD_LEN];
 
 #define BIT(n) ((uint8_t)(1u << (n)))
 
-bool menu_is_open(void)      { return is_open; }
-bool menu_between_runs(void) { return between; }
+bool menu_is_open(void) BB_BANKED      { return is_open; }
+bool menu_between_runs(void) BB_BANKED { return between; }
 
 static bool type_unlocked(uint8_t t) { return (meta.unlocked >> t) & 1u; }
 
@@ -348,14 +348,14 @@ static void enter_page(uint8_t p)
     shown_stage = run.stage;
 }
 
-void menu_open(void)
+void menu_open(void) BB_BANKED
 {
     is_open = true;
     refresh = 0;
     enter_page(page);
 }
 
-void menu_close(void)
+void menu_close(void) BB_BANKED
 {
     is_open = false;
     confirm = false;
@@ -433,7 +433,7 @@ static void refresh_live(void)
     }
 }
 
-void menu_frame(uint16_t pressed)
+void menu_frame(uint16_t pressed) BB_BANKED
 {
     uint8_t old = cursor;
 

@@ -67,6 +67,7 @@ lint:
 	done; \
 	if [ $$fail -ne 0 ]; then echo "lint: FAILED (see docs/design.md section 4)"; exit 1; fi; \
 	echo "lint: OK"
+	@CC=$(CC_PC) sh tools/check-banked.sh $(SMS_BANKED_HDR)
 
 # ---- PC ----------------------------------------------------------------
 PC_CORE_OBJ := $(CORE_SRC:src/core/%.c=$(BUILD)/pc/core/%.o)
@@ -170,15 +171,30 @@ $(SMSLIB_LIB): $(SMSLIB_OBJ)
 	sdar r $@ $^
 
 # ---- SMS ROM -----------------------------------------------------------
-SMS_OBJ := $(patsubst %.c,$(BUILD)/sms/%.rel,$(CORE_SRC) $(wildcard src/sms/*.c))
+# Banked code (design.md section 7 "ROM layout"): only bank 0 (0x0000-0x3FFF)
+# is always mapped; these modules live in code banks paged into slot 1
+# (0x4000-0x7FFF) by SDCC's __banked call trampolines. Hot per-frame code
+# stays in bank 0. Their public functions are marked BB_BANKED (bb_types.h).
+SMS_BANK1_SRC := src/core/bignum.c src/core/economy.c src/core/prestige.c src/core/levels.c src/core/autoplay.c
+SMS_BANK2_SRC := src/sms/menu.c
+SMS_BANKED_HDR := $(SMS_BANK1_SRC:.c=.h) $(SMS_BANK2_SRC:.c=.h)
+
+sms_obj = $(patsubst %.c,$(BUILD)/sms/%.rel,$(1))
+SMS_FIXED_OBJ := $(call sms_obj,$(filter-out $(SMS_BANK1_SRC) $(SMS_BANK2_SRC),$(CORE_SRC) $(wildcard src/sms/*.c)))
+SMS_BANK1_OBJ := $(call sms_obj,$(SMS_BANK1_SRC))
+SMS_BANK2_OBJ := $(call sms_obj,$(SMS_BANK2_SRC))
+$(SMS_BANK1_OBJ): SMS_SEG := --codeseg BANK1
+$(SMS_BANK2_OBJ): SMS_SEG := --codeseg BANK2
 
 $(BUILD)/sms/%.rel: %.c src/core/*.h src/sms/*.h
 	@mkdir -p $(@D)
-	$(SDCC) $(SMS_CFLAGS) -c $< -o $@
+	$(SDCC) $(SMS_CFLAGS) -DBB_SMS_BANKED $(SMS_SEG) -c $< -o $@
 
-$(BUILD)/sms/ballbreaker.ihx: $(SMS_OBJ) $(SMSLIB_LIB)
-	$(SDCC) -mz80 --no-std-crt0 --data-loc 0xC000 -o $@ $(CRT0_SMS) $(SMS_OBJ) $(SMSLIB_LIB)
-	@sh tools/check-map.sh $(BUILD)/sms/ballbreaker.map 8000
+# crt0 first, banked modules last in ascending bank order (devkitSMS README)
+$(BUILD)/sms/ballbreaker.ihx: $(SMS_FIXED_OBJ) $(SMS_BANK1_OBJ) $(SMS_BANK2_OBJ) $(SMSLIB_LIB)
+	$(SDCC) -mz80 --no-std-crt0 --data-loc 0xC000 -Wl-b_BANK1=0x14000 -Wl-b_BANK2=0x24000 -o $@ \
+	  $(CRT0_SMS) $(SMS_FIXED_OBJ) $(SMSLIB_LIB) $(SMS_BANK1_OBJ) $(SMS_BANK2_OBJ)
+	@sh tools/check-map.sh $(BUILD)/sms/ballbreaker.map banked
 
 $(BUILD)/sms/ballbreaker.sms: $(BUILD)/sms/ballbreaker.ihx
 	$(MAKESMS) $< $@
