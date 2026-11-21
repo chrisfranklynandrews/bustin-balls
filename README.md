@@ -40,6 +40,8 @@ make -j8                          # lint + tests (PC and Z80) + sim + ROM
 
 VS Code: `Ctrl+Shift+B` builds; tasks are in `.vscode/tasks.json`.
 
+Emulicious keys (defaults on this setup): **A** = Button 1, **S** = Button 2, arrow keys = D-pad.
+
 ## Layout
 
 ```

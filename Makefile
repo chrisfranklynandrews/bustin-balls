@@ -34,7 +34,7 @@ MAKESMS    := $(DEVKITSMS)/tools/makesms/Windows/makesms.exe
 
 # ---- sources -----------------------------------------------------------
 CORE_SRC   := $(wildcard src/core/*.c)
-TEST_SRC   := tests/test_main.c tests/testfw.c tests/test_core.c tests/test_bignum.c
+TEST_SRC   := tests/test_main.c tests/testfw.c tests/test_core.c tests/test_bignum.c tests/test_sim.c
 # PC-only tests (need 64/128-bit reference maths)
 PC_TEST_SRC := $(wildcard tests/pc/*.c)
 INC        := -Isrc/core -Itests
@@ -49,7 +49,7 @@ PC_CFLAGS  := -std=c11 -O2 -g $(PC_WARN) $(INC) -DBB_PC_TESTS
 PC_CORE_CFLAGS := $(PC_CFLAGS) -mgeneral-regs-only
 
 Z80_CFLAGS := -mz80 --std-c11 $(INC)
-SMS_CFLAGS := $(Z80_CFLAGS) -I$(SMSLIB_INC) --peep-file $(PEEP_RULES)
+SMS_CFLAGS := $(Z80_CFLAGS) -I$(SMSLIB_INC) -Isrc/sms --peep-file $(PEEP_RULES)
 
 .PHONY: all test lint pc-test z80-test z80-bench pc-sim sms run clean
 all: test pc-sim sms
@@ -142,9 +142,9 @@ $(SMSLIB_LIB): $(SMSLIB_OBJ)
 	sdar r $@ $^
 
 # ---- SMS ROM -----------------------------------------------------------
-SMS_OBJ := $(patsubst %.c,$(BUILD)/sms/%.rel,$(CORE_SRC) src/sms/main.c)
+SMS_OBJ := $(patsubst %.c,$(BUILD)/sms/%.rel,$(CORE_SRC) $(wildcard src/sms/*.c))
 
-$(BUILD)/sms/%.rel: %.c src/core/*.h
+$(BUILD)/sms/%.rel: %.c src/core/*.h src/sms/*.h
 	@mkdir -p $(@D)
 	$(SDCC) $(SMS_CFLAGS) -c $< -o $@
 

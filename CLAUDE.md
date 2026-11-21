@@ -5,7 +5,7 @@ Incremental brick-breaker for Sega Master System (later Amiga). Read `docs/desig
 ## Build & test
 - `make -j8 test` must pass before calling work done: it runs lint, gcc tests and the same tests on emulated Z80 (ucsim_z80).
 - `make -j8 sms` builds `build/sms/ballbreaker.sms`. `make run` opens it in Emulicious (path in `local.mk`).
-- Tools: MSYS2 make/gcc (`C:\msys64`), SDCC 4.5 (`C:\Program Files\SDCC\bin`). When calling MSYS2 make from Git Bash, `TMP` can arrive empty; the Makefile falls back to `build/tmp`.
+- Tools: MSYS2 make/gcc (`C:\msys64`), SDCC 4.6.0 (`C:\Program Files\SDCC\bin`). When calling MSYS2 make from Git Bash, `TMP` can arrive empty; the Makefile falls back to `build/tmp`.
 - If gcc exits 1 with no message, check PATH: `C:\msys64\ucrt64\bin` must come before SDCC's bin (DLL clash).
 
 ## Core rules (src/core)
@@ -16,6 +16,7 @@ Incremental brick-breaker for Sega Master System (later Amiga). Read `docs/desig
 - Prefer 8/16-bit maths in hot paths; 32-bit is expensive on Z80 (32-bit multiply ~4k T-states, divide ~8k; measured costs in design.md §4, re-measure with `make z80-bench`). No 32-bit division in core.
 - Big numbers (`bignum.h`) are for the economy only — never per hit or per ball. Format on change only, and cache the string.
 - Every new piece of simulation code gets a PC-vs-Z80 cross-check test (seeded run → checksum). One already caught an SDCC miscompile (`docs/sdcc-bugs/`). Avoid `uint32_t x <<= 8` on stack variables.
+- SDCC is 4.6.0 #16555 (stable). Known miscompiles are in `docs/sdcc-bugs/README.md`; the `uint32 <<= 8` one is still present in 4.6.0. SMS-side code isn't covered by the cross-check, so when SMS output looks wrong, inspect the generated asm (`sdcc -S`) early.
 - No platform headers in core. Platform code goes in `src/sms/` and `src/pc/`.
 
 ## SMS notes

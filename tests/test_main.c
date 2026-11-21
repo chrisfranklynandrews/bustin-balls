@@ -11,6 +11,7 @@ int main(void)
 {
     test_core();
     test_bignum();
+    test_sim();
 #ifdef BB_PC_TESTS
     test_bignum_fuzz_pc();
 #endif

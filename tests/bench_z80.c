@@ -7,8 +7,12 @@
 #include "bb_types.h"
 #include "bignum.h"
 #include "rng.h"
+#include "world.h"
+#include "levels.h"
 
 __sfr __at 0xff sif;
+
+static World world;
 
 volatile uint32_t v_u32a = 123456789uL, v_u32b = 987654uL;
 volatile uint16_t v_u16a = 40000u, v_u16b = 1234u;
@@ -31,6 +35,17 @@ int main(void)
     bn_from_u32(&small, 123456uL);
     rng_seed(&g, 1u);
     (void)s;
+#if OP == 16
+    world_init(&world, 5u);
+#ifndef NOLEVEL
+    level_load_test(&world.field, 0);
+#endif
+    for (i = 0; i < 16u; i++) {
+        (void)world_add_ball(&world, (uint8_t)(i & 3u));
+        world_set_damage(&world, (uint8_t)(i & 3u), (uint8_t)(i % 3u), 1u); /* bricks survive */
+    }
+    for (i = 0; i < 200u; i++) world_step(&world);   /* spread the balls out first */
+#endif
 
     for (i = 0; i < N; i++) {
 #if OP == 0
@@ -65,6 +80,9 @@ int main(void)
         bn_format(s, &big);
 #elif OP == 15
         bn_format(s, &small);
+#elif OP == 16
+        /* one tick with 16 balls on the test layout (divide by 16 for per-ball) */
+        world_step(&world);
 #else
 #error unknown OP
 #endif

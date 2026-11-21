@@ -18,6 +18,7 @@ Status labels used below: **Decided** (build on it), **Provisional** (default un
 4. Clear stages; bricks get tougher. Progress eventually slows to a crawl.
    - **A stage is cleared when every brick is destroyed** — Decided. There's no separate idle advancement; leaving it running just means the balls keep working through stages.
    - Risk to playtest: the classic breakout end-game, where balls take ages to find the last one or two bricks. Seeking balls help. If that's not enough, all balls could get a slight pull toward the remaining bricks once only a few are left.
+     **Measured (Phase 2 sim, test layout):** the last 5 bricks (about 6% of a stage) take about **17% of play time**, whatever the ball count. Real but moderate. Revisit when tuning the economy.
 5. **Prestige**: reset the run, earn **prestige currency** based on progress.
 6. Spend prestige currency on permanent upgrades. Start again, stronger.
 
@@ -60,7 +61,7 @@ Progression lives separately from the definition:
 | Basic | None | Free first ball. Cheap. |
 | Heavy | High power, slower | |
 | Poison | **Weakens** the brick: later hits from *any* ball do more damage. The brick gets a green outline. | **Not** damage-over-time (DoT feels bad when screens clear fast). Just a flag/counter on the brick. |
-| Seeking | Steers toward bricks | Must be cheap on Z80: aim at a target cell that's recalculated rarely, not a nearest-brick search every frame. |
+| Seeking | Steers toward bricks | Must be cheap on Z80: aim at a target cell that's recalculated rarely, not a nearest-brick search every frame. **Phase 2 version (flip direction signs toward a random live brick on wall bounces) doesn't work:** about 15% fewer hits than Basic and worse on the last bricks. **Open:** a real steering rule, e.g. re-aim at a target every N ticks by picking the closest of the 8 angles. |
 
 ### Ball count cap — Decided
 At most **256 owned balls in total** (probably fewer — the incremental curve should push players to prestige well before then). Counts fit in a byte or two per type.
@@ -141,6 +142,9 @@ ucsim ticks ≈ Z80 T-states. One NTSC frame is about **59,700 T** (3.58 MHz / 6
 | `bn_mul` | 17,700 | 30% |
 | `bn_format` (below 2³²) | ~18,700 | 31% |
 | `bn_format` (large) / `bn_pow10` | ~90,000–100,000 | 150–170% |
+| **One ball step** (`world_step` ÷ balls) | **~2,500** | **4.2%** |
+
+**Ball budget:** at about 2,500 T per ball, simulation alone fits about **20 balls per NTSC frame**, before rendering. Measured with and without bricks, the cost is almost the same: it's SDCC's code quality on the movement path itself, not the collisions. A hand-written Z80 `step_ball` is the obvious first optimisation (likely 3–5× faster). Updating balls in turns across frames (Phase 3) is the other lever.
 
 ### Rules that follow from the numbers
 1. **No bignum maths per hit or per ball.** See the HP-fraction design above.
@@ -224,7 +228,9 @@ void game_prestige(GameState *g);
 - Size of the simulated ball pool on SMS, and the visible budget (needs measurement).
 - Contents of the prestige upgrade tree; formula for prestige points.
 - Exact ball-type stats, prices and growth rates (to tune with the headless sim).
-- Last-brick problem: is extra end-of-stage help needed beyond Seeking balls?
+- Last-brick problem: is extra end-of-stage help needed beyond Seeking balls? (Measured at about 17% of play time; see §1.)
+- A Seeking rule that actually helps (see §2).
+- Ball pacing: about 0.6 hits per second per ball on the test layout feels slow for an idle game. Balls spend much of their time crossing the empty lower half. Tune speeds and layouts once there's an economy.
 
 ## 10. Parked
 - Player-facing merging.

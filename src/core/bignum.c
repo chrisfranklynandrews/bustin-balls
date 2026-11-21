@@ -240,10 +240,10 @@ void bn_pow10(BigNum *r, uint16_t n)
 }
 
 /*
- * floor(a / p) for a >= p, where the quotient fits in 31 bits.
+ * floor(a / p), saturating to 0xFFFFFFFF when the quotient needs more than 32 bits.
  * Restoring long division on normalised mantissas.
  */
-static uint32_t bn_div_small(const BigNum *a, const BigNum *p)
+uint32_t bn_div_u32(const BigNum *a, const BigNum *p)
 {
     uint32_t ma = a->m, mp = p->m;
     int32_t ea = (int32_t)a->e, ep = (int32_t)p->e;
@@ -257,7 +257,7 @@ static uint32_t bn_div_small(const BigNum *a, const BigNum *p)
 
     s = ea - ep;
     if (s < 0 || ma == 0u) return 0u;
-    if (s > 30) return 0xFFFFFFFFuL;
+    if (s > 31) return 0xFFFFFFFFuL;  /* ma/mp < 2, so s <= 31 fits 32 bits */
 
     rem = ma;
     for (;;) {
@@ -305,7 +305,7 @@ void bn_to_sci(const BigNum *a, uint16_t *mant4, uint16_t *exp10)
 
         d = (uint16_t)((L1 * 19728uL) >> 16);   /* d >= 9 here */
         bn_pow10(&p, (uint16_t)(d - 6u));
-        q = bn_div_small(a, &p);                /* 7 or 8 significant digits */
+        q = bn_div_u32(a, &p);                  /* 7 or 8 significant digits */
         n = dec_digits(dg, q);
         *mant4 = lead4(dg);
         *exp10 = (uint16_t)(d + n - 7u);

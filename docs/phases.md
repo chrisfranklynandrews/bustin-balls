@@ -23,16 +23,22 @@ Each phase has an **exit check** — don't move on until it passes.
 **Exit:** ✅ big-number design settled; ✅ PC == Z80 checksums; ✅ core operation costs known.
 
 ## Phase 2 — Ball & brick simulation
-- Fixed-point positions/velocities in logical grid units (e.g. 8.8 per cell); each platform scales cells to pixels.
-- Logical brick grid with 1×1, 2×1, 2×2 bricks. **Brick HP as a 16-bit fraction of the stage's max HP**, with per-ball-type "HP per hit" recomputed on stage change or upgrade (design.md §4).
-- Ball movement, wall and brick collisions using grid lookup; damage; destruction.
-- Poison flag on bricks; cheap Seeking steering.
-- Headless `pc-sim`: run N balls for T seconds, report hits and DPS.
-- **SMS**: brick tilemap + a handful of sprite balls running the real core. Measure the frame budget in Emulicious's profiler.
+- ✅ Fixed-point positions/velocities: 256 units per cell (8.8); 32×20-cell field; 50 sim ticks/s (`src/core/config.h`).
+- ✅ Brick grid with 1×1, 2×1, 2×2 bricks; **HP as a 16-bit fraction** of full HP; `hp_units_per_hit()` converts big-number damage (`src/core/field.c`).
+- ✅ Ball movement, wall and brick collisions (leading-edge cell, X then Y), damage, destruction, dirty-brick queue for renderers (`src/core/world.c`).
+- ✅ Poison status (green outline, ×1.5 damage placeholder). ⚠️ Seeking implemented but ineffective, redesign is open (design.md §2).
+- ✅ Headless `pc-sim`: `ballbreaker-sim -t <seconds> -b basic,heavy,poison,seeking` reports hits, stage times, the last-brick share and kills.
+- ✅ Cross-check test (seeded 1,500-tick run, PC == Z80) and ball step in `make z80-bench`: ~2,500 T per ball.
+- ✅ **SMS**: generated brick tiles (size colour, damage shade, poison/cash outlines), 4×4 ball sprites, HUD, Button 1 adds a ball, Button 2 toggles a colour-band CPU profiler.
+- ✅ Run in Emulicious (NTSC), measured with the profiler band:
+  - **17 balls**: simulation plus drawing fill the frame (the red band reaches the bottom); slowdown starts above this.
+  - **22 balls**: simulation alone fills the frame (the blue band pushes the red off-screen).
+  - Consistent with the ~2,500 T per-ball benchmark.
+- ✅ Sprites fixed (the SDCC 4.5.24 miscompile, `docs/sdcc-bugs/README.md`). Toolchain moved to stable SDCC 4.6.0.
 
-- Cross-check test for the simulation (a seeded run reduced to a checksum, PC == Z80), and a ball-step entry in `make z80-bench`.
+**Exit:** ✅ the same simulation runs on both; ✅ ball budget known.
 
-**Exit:** the same simulation runs on both; we know how many balls the SMS can step per frame.
+**Decision:** the SMS simulated pool is **16 balls**. That's a round number and leaves headroom below the 17-ball limit for HUD, effects and the economy. Owned balls beyond 16 are handled by aggregate damage (Phase 3). A hand-written Z80 `step_ball` could raise the pool later.
 
 ## Phase 3 — Ball population model
 - Simulated pool + aggregate damage for the owned balls outside the pool (owned ≤ 256).

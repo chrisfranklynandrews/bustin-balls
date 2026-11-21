@@ -11,9 +11,11 @@ N=100
 FRAME=59659
 mkdir -p "$OUT"
 
-names="empty-loop rng_next u16-sub u32-add u32-mul u16xu16->u32 bn_add(same-e) bn_add(diff-e) bn_sub bn_cmp bn_mul bn_mul_u16 bn_shl(norm) bn_pow10(250) bn_format(big) bn_format(small)"
+names="empty-loop rng_next u16-sub u32-add u32-mul u16xu16->u32 bn_add(same-e) bn_add(diff-e) bn_sub bn_cmp bn_mul bn_mul_u16 bn_shl(norm) bn_pow10(250) bn_format(big) bn_format(small) world_step(16-balls)"
 
+CORE_RELS=""
 for f in src/core/*.c; do
+    CORE_RELS="$CORE_RELS $OUT/$(basename "$f" .c).rel"
     "$SDCC" -mz80 --std-c11 -Isrc/core -c "$f" -o "$OUT/$(basename "$f" .c).rel"
 done
 
@@ -30,7 +32,7 @@ base=0
 for name in $names; do
     for n in 0 $N; do
         "$SDCC" -mz80 --std-c11 -Isrc/core -DOP=$op -DN=$n -c tests/bench_z80.c -o "$OUT/bench.rel"
-        "$SDCC" -mz80 "$OUT/bench.rel" "$OUT"/bignum.rel "$OUT"/rng.rel "$OUT"/core.rel -o "$OUT/bench_${op}_${n}.ihx"
+        "$SDCC" -mz80 "$OUT/bench.rel" $CORE_RELS -o "$OUT/bench_${op}_${n}.ihx"
     done
     t0=$(ticks "$OUT/bench_${op}_0.ihx")
     t1=$(ticks "$OUT/bench_${op}_${N}.ihx")

@@ -4,6 +4,7 @@
 
 void test_core(void);
 void test_bignum(void);
+void test_sim(void);
 
 #ifdef BB_PC_TESTS
 void test_bignum_fuzz_pc(void);
