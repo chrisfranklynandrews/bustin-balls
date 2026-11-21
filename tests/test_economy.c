@@ -196,7 +196,7 @@ static void test_economy_crosscheck(void)
 
     CHECK_EQ16(econ_checksum(&r), 0xD4D6);
     CHECK_EQ16(r.stage, 2);
-    CHECK_EQ16(world_checksum(&w), 0x76B5);
+    CHECK_EQ16(world_checksum(&w), 0xB16F);
 }
 
 void test_economy(void)

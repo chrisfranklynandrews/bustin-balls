@@ -428,17 +428,19 @@ static void activate(void)
             if (!profiler) gfx_profile_colour(RGB(0, 0, 0));
         } else if (cursor == DBG_DIAMONDS) {
             debug_add(&meta.diamonds);
+            panel_shop_dirty();
         } else if (between) {
             /* no run to add to */
         } else if (cursor == DBG_CASH) {
             /* x10, plus 100 so it also works from zero */
             bn_mul_u16(&run.cash, &run.cash, 10u);
             debug_add(&run.cash);
+            panel_shop_dirty();
         } else {
             game_add_free_balls(10u);
+            panel_shop_dirty();
             rows_dirty |= (uint32_t)3u << ROW_DBG_INFO;
         }
-        panel_shop_dirty();
         rows_dirty |= (uint32_t)1u << (ROW_ITEMS + cursor);
         return;
     }

@@ -76,12 +76,6 @@ typedef struct {
     uint32_t agg_missed;                      /* hidden hits whose rays found nothing */
 } World;
 
-/* Internal to the core (world.c, seek.c): cos/sin * 128 of the 8 angles, and
-   setting a ball's velocity from its angle, type speed and direction signs. */
-extern const uint8_t ang_cos[BALL_ANGLES];
-extern const uint8_t ang_sin[BALL_ANGLES];
-void world_set_velocity(World *w, Ball *b, bool neg_x, bool neg_y);
-
 /* Default base speeds (units per tick). Provisional, to be tuned. */
 extern const uint8_t ball_base_speed[BALL_TYPES];
 

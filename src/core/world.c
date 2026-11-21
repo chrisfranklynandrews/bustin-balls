@@ -1,5 +1,6 @@
 #include "world.h"
 #include "seek.h"
+#include "world_int.h"
 
 const uint8_t ball_base_speed[BALL_TYPES] = {
     96u,  /* Basic:   0.375 cell/tick = 18.75 cells/s (150 px/s on SMS) */
@@ -9,8 +10,8 @@ const uint8_t ball_base_speed[BALL_TYPES] = {
 };
 
 /* cos/sin * 128 for 25, 31, 37, 43, 47, 53, 59, 65 degrees */
-const uint8_t ang_cos[BALL_ANGLES] = { 116u, 110u, 102u, 94u, 87u, 77u, 66u, 54u };
-const uint8_t ang_sin[BALL_ANGLES] = { 54u, 66u, 77u, 87u, 94u, 102u, 110u, 116u };
+const uint8_t world_ang_cos[BALL_ANGLES] = { 116u, 110u, 102u, 94u, 87u, 77u, 66u, 54u };
+const uint8_t world_ang_sin[BALL_ANGLES] = { 54u, 66u, 77u, 87u, 94u, 102u, 110u, 116u };
 
 /* Poisoned bricks take 1.5x damage (placeholder factor). */
 #define POISON_BONUS(u) ((uint16_t)((u) >> 1))
@@ -24,8 +25,8 @@ static int16_t comp(uint8_t speed, uint8_t c)
 void world_set_velocity(World *w, Ball *b, bool neg_x, bool neg_y)
 {
     uint8_t s = w->speed[b->type];
-    int16_t vx = comp(s, ang_cos[b->ang]);
-    int16_t vy = comp(s, ang_sin[b->ang]);
+    int16_t vx = comp(s, world_ang_cos[b->ang]);
+    int16_t vy = comp(s, world_ang_sin[b->ang]);
 
     if (vx == 0) vx = 1;
     if (vy == 0) vy = 1;
@@ -328,15 +329,23 @@ static void emit_hidden(World *w)
     }
 }
 
-/* Wall bounce extras: occasional angle nudge (breaks repeating loops), or
-   re-aiming for Seeking balls. */
-static void wall_bounce(World *w, Ball *b)
+/*
+ * Wall bounce extras, after the velocity on that axis has been reflected.
+ * Seeking balls re-aim first, but keep the reflection on the axis that hit
+ * the wall: the ball hasn't moved this step, and a target between it and the
+ * wall would otherwise turn it straight back into the wall every tick.
+ * Then the occasional angle nudge (all types) breaks repeating loops; a
+ * nudged Seeking ball is corrected at its next re-aim.
+ */
+static void wall_bounce(World *w, Ball *b, bool x_axis)
 {
     uint16_t r;
 
     if (b->type == BALL_SEEKING) {
+        bool neg = x_axis ? (b->vx < 0) : (b->vy < 0);
         world_seek(w, b);
-        return;
+        if (x_axis && (b->vx < 0) != neg) b->vx = (int16_t)-b->vx;
+        if (!x_axis && (b->vy < 0) != neg) b->vy = (int16_t)-b->vy;
     }
     r = rng_next(&w->rng);
     if ((r & 3u) == 0u) {
@@ -360,8 +369,12 @@ static void step_ball(World *w, Ball *b)
     n = (int16_t)(b->x + b->vx);
     edge = (int16_t)(b->vx > 0 ? n + BALL_R : n - BALL_R);
     if (edge < 0 || edge >= FIELD_W_UNITS) {
+        /* a fast ball can reach past the wall from a cell away: the brick
+           in the edge column (if any) is in the way first */
+        idx = f->cells[(uint8_t)((uint16_t)b->y >> 8)][edge < 0 ? 0u : GRID_W - 1u];
         b->vx = (int16_t)-b->vx;
-        wall_bounce(w, b);
+        if (idx != BRICK_NONE) hit(w, b, idx);
+        else wall_bounce(w, b, true);
     } else {
         idx = f->cells[(uint8_t)((uint16_t)b->y >> 8)][(uint8_t)((uint16_t)edge >> 8)];
         if (idx != BRICK_NONE) {
@@ -376,8 +389,10 @@ static void step_ball(World *w, Ball *b)
     n = (int16_t)(b->y + b->vy);
     edge = (int16_t)(b->vy > 0 ? n + BALL_R : n - BALL_R);
     if (edge < 0 || edge >= FIELD_H_UNITS) {
+        idx = f->cells[edge < 0 ? 0u : GRID_H - 1u][(uint8_t)((uint16_t)b->x >> 8)];
         b->vy = (int16_t)-b->vy;
-        wall_bounce(w, b);
+        if (idx != BRICK_NONE) hit(w, b, idx);
+        else wall_bounce(w, b, false);
     } else {
         idx = f->cells[(uint8_t)((uint16_t)edge >> 8)][(uint8_t)((uint16_t)b->x >> 8)];
         if (idx != BRICK_NONE) {
@@ -393,12 +408,12 @@ void world_step(World *w)
 {
     uint8_t i;
 
-    for (i = 0; i < w->nballs; i++) {
-        Ball *b = &w->balls[i];
-        /* staggered by ball index so Seeking balls don't all re-aim on one tick */
-        if (b->type == BALL_SEEKING && (((uint8_t)w->tick + i) & (SEEK_PERIOD - 1u)) == 0u) world_seek(w, b);
-        step_ball(w, b);
-    }
+    /* Periodic Seeking re-aim, staggered by pool index: the ball in slot i
+       re-aims when (tick + i) % SEEK_PERIOD == 0, so at most one slot is due
+       per tick - checked once here rather than per ball. */
+    i = (uint8_t)((uint8_t)(0u - (uint8_t)w->tick) & (SEEK_PERIOD - 1u));
+    if (i < w->nballs && w->balls[i].type == BALL_SEEKING) world_seek(w, &w->balls[i]);
+    for (i = 0; i < w->nballs; i++) step_ball(w, &w->balls[i]);
     emit_hidden(w);
     w->tick++;
 }
@@ -421,6 +436,7 @@ uint16_t world_checksum(const World *w)
         h = mix(h, (uint16_t)b->vx);
         h = mix(h, (uint16_t)b->vy);
         h = mix(h, b->ang);
+        h = mix(h, b->tgt);
     }
     for (i = 0; i < f->count; i++) {
         h = mix(h, f->bricks[i].hp);

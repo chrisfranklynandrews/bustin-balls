@@ -104,7 +104,9 @@ HUD short names: **BAS**, **HVY**, **PSN**, **SEK**. The side HUD has room for a
 | Seeking | Steers toward bricks | **Built (Phase 7), see "Seeking rule" below.** |
 
 ### Seeking rule — Built (Phase 7, `src/core/seek.c`)
-Each Seeking ball has a target brick: a random live one, kept until it breaks. On every wall bounce, and every `SEEK_PERIOD` (64) ticks in flight, it turns to whichever of its 8 angles points closest at the target's centre (minimum cross product over the 8 angles, 16-bit maths). Its speed doesn't change. The re-aims are staggered by ball index, so Seeking balls don't all re-aim on the same tick. On SMS the code lives in bank 1, since it runs rarely: each call is about 4k T, a few times per second per ball.
+Each Seeking ball has a target brick: a random live one, kept until it breaks. On every wall bounce, and every `SEEK_PERIOD` (64) ticks in flight, it turns to whichever of its 8 angles points closest at the target's centre: a binary search against the tangents of the halfway angles, 3 multiplies. Its speed doesn't change. On a wall bounce it keeps the reflection on the axis that hit the wall (otherwise a target between the ball and the wall pins it there), and it gets the same occasional random angle nudge as other balls, which breaks repeating paths; the next re-aim corrects it. The periodic re-aims are staggered by pool slot, so at most one ball re-aims per tick, checked once per tick. On SMS the code lives in bank 1. **Measured** (`make z80-bench`): 9,435 T per re-aim, 10,563 T when it also picks a new target. The first version's search (16 multiplies) cost 23,684 T; the estimate of about 4k T had been wrong.
+
+**Fixed in review (Phase 7):** a ball whose step would cross a wall now checks the brick in the edge column or row first. A fast ball (more than 192 units per tick) could bounce off the wall from a cell away, skipping a brick in the edge column; combined with Seeking re-aiming it back at the wall, a last brick there could never be hit. Seeking strength and Basic are unchanged by the fix (7.0 hits/s for 4 Seeking balls, longest stage over 16 seeds 117 s). Ball target (`tgt`) is now part of `world_checksum`. Cost of all this: 12 real balls 34,700 T per tick (was 34,300).
 
 Measured with `ballbreaker-sim`, 16 seeds × 600 s, 4 balls of one type, equal damage per hit:
 
@@ -215,6 +217,9 @@ ucsim ticks ≈ Z80 T-states. One NTSC frame is about **59,700 T** (3.58 MHz / 6
 | `bn_format` (below 2³²) | ~18,700 | 31% |
 | `bn_format` (large) / `bn_pow10` | ~90,000–100,000 | 150–170% |
 | **One ball step** (`world_step` ÷ balls) | **~2,500** | **4.2%** |
+| `world_step`, 12 real balls (Phase 7) | 34,700 | 58% |
+| `world_step`, 12 real + hidden hits to 255 owned (Phase 7) | 51,150 | 86% |
+| `world_seek` re-aim / with a new target | 9,435 / 10,563 | 16% / 18% |
 
 **Ball budget:** at about 2,500 T per ball, simulation alone fits about **20 balls per NTSC frame**, before rendering. Measured with and without bricks, the cost is almost the same: it's SDCC's code quality on the movement path itself, not the collisions. A hand-written Z80 `step_ball` is the obvious first optimisation (likely 3–5× faster). Updating balls in turns across frames (Phase 3) is the other lever.
 

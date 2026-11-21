@@ -163,8 +163,8 @@ static void test_sim_crosscheck(void)
             world_new_stage(&w);
         }
     }
-    CHECK_EQ16(world_checksum(&w), 0x8462);
-    CHECK_EQ32(w.hits, 338u);
+    CHECK_EQ16(world_checksum(&w), 0xD382);
+    CHECK_EQ32(w.hits, 263u);
     CHECK_EQ16(stages, 0);
 }
 
@@ -234,10 +234,10 @@ static void test_aggregate_crosscheck(void)
         world_step(&w);
         if (w.field.alive == 0u) { level_load_test(&w.field, (uint8_t)(++stages)); world_new_stage(&w); }
     }
-    CHECK_EQ16(world_checksum(&w), 0x36BA);
-    CHECK_EQ32(w.hits, 150u);
-    CHECK_EQ32(w.agg_hits, 1289u);
-    CHECK_EQ16(stages, 2);
+    CHECK_EQ16(world_checksum(&w), 0xDED2);
+    CHECK_EQ32(w.hits, 161u);
+    CHECK_EQ32(w.agg_hits, 1566u);
+    CHECK_EQ16(stages, 3);
 }
 
 /* One Seeking ball, one small brick: it aims on its first tick and hits it
@@ -268,9 +268,47 @@ static void test_seek(void)
     CHECK(i > 60u);                                    /* it travelled there, no shortcut */
 }
 
+/* Regressions from review: a Seeking ball must not be turned back into the
+   wall it just bounced off, and a ball reaching past a wall from a cell away
+   must hit a brick in the edge column first. */
+static void test_seek_wall(void)
+{
+    Ball *b;
+    uint8_t s;
+
+    /* target in column 0, between the wall and the ball's centre (x 150) */
+    world_init(&w, 7u);
+    CHECK(field_add_brick(&w.field, 0u, 14u, BRICK_SMALL, 0u));
+    CHECK(world_add_ball(&w, BALL_SEEKING));
+    b = &w.balls[0];
+    b->x = 150;
+    b->y = (int16_t)(10 * CELL_UNITS + CELL_UNITS / 2);
+    b->vx = -100;
+    b->vy = 40;
+    w.tick = 1u;                                       /* no periodic re-aim this tick */
+    world_step(&w);
+    CHECK_EQ16(b->tgt, 0);                             /* it did re-aim... */
+    CHECK(b->vx > 0);                                  /* ...but kept the bounce */
+
+    /* fast ball one cell from the left wall, brick in column 0 on its row */
+    world_init(&w, 7u);
+    CHECK(field_add_brick(&w.field, 0u, 10u, BRICK_SMALL, 0u));
+    for (s = 0; s < BRICK_SIZES; s++) world_set_damage(&w, BALL_BASIC, s, HP_FULL);
+    CHECK(world_add_ball(&w, BALL_BASIC));
+    b = &w.balls[0];
+    b->x = 260;                                        /* column 1 */
+    b->y = (int16_t)(10 * CELL_UNITS + CELL_UNITS / 2);
+    b->vx = -231;                                      /* edge 260 - 231 - 64 < 0 */
+    b->vy = 1;
+    world_step(&w);
+    CHECK_EQ16(w.field.alive, 0);
+    CHECK(b->vx > 0);
+}
+
 void test_sim(void)
 {
     test_seek();
+    test_seek_wall();
     test_pool_allocation();
     test_aggregate_crosscheck();
     test_field_layout();

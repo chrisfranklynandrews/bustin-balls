@@ -9,6 +9,7 @@
 #include "rng.h"
 #include "world.h"
 #include "levels.h"
+#include "seek.h"
 
 __sfr __at 0xff sif;
 
@@ -45,6 +46,13 @@ int main(void)
         world_set_damage(&world, (uint8_t)(i & 3u), (uint8_t)(i % 3u), 1u); /* bricks survive */
     }
     for (i = 0; i < 200u; i++) world_step(&world);   /* spread the balls out first */
+#endif
+#if OP == 18 || OP == 19
+    world_init(&world, 5u);
+    level_load_test(&world.field, 0);
+    (void)world_add_ball(&world, BALL_SEEKING);
+    world.balls[0].tgt = BRICK_NONE;
+    world_seek(&world, &world.balls[0]);              /* pick a target */
 #endif
 #if OP == 17
     /* full real pool plus hidden balls up to 255 owned (the SMS worst case) */
@@ -94,6 +102,13 @@ int main(void)
 #elif OP == 17
         /* one tick: full real pool + hidden hits for the rest of 255 */
         world_step(&world);
+#elif OP == 18
+        /* Seeking re-aim at a live target (the usual case) */
+        world_seek(&world, &world.balls[0]);
+#elif OP == 19
+        /* Seeking re-aim that first picks a new target */
+        world.balls[0].tgt = BRICK_NONE;
+        world_seek(&world, &world.balls[0]);
 #else
 #error unknown OP
 #endif
