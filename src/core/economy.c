@@ -28,7 +28,6 @@ static const uint16_t reward0[BRICK_SIZES] = { 1u, 2u, 5u };
 #define HP_GROWTH      4710u   /* 1.15 per stage */
 #define REWARD_GROWTH  4588u   /* 1.12 per stage */
 #define CASH_BRICK_MULT 5u     /* cash bricks pay 5x */
-#define PP_GROWTH      4506u   /* x1.1 PP per stage beyond PRESTIGE_MIN_STAGE */
 
 /* Speed: base * (8 + level) / 8, i.e. +12.5% of base per level, up to the
    physical cap of 255 units per tick. */
@@ -138,17 +137,18 @@ static void stage_step(BigNum *hp, BigNum *reward, BigNum *pp, uint16_t to)
     else if (to == PRESTIGE_MIN_STAGE) fixed(pp, 1u);
 }
 
+/* The closed form, value by value: independent of stage_step, so the tests
+   comparing the two (and the table) check something. */
 void econ_stage_slow(uint16_t stage, BigNum *hp, BigNum *reward, BigNum *pp) BB_BANKED
 {
-    uint16_t at;
     uint8_t s;
 
     for (s = 0; s < BRICK_SIZES; s++) {
-        fixed(&hp[s], hp0[s]);
-        fixed(&reward[s], reward0[s]);
+        grown(&hp[s], hp0[s], HP_GROWTH, (uint16_t)(stage - 1u));
+        grown(&reward[s], reward0[s], REWARD_GROWTH, (uint16_t)(stage - 1u));
     }
-    bn_zero(pp);
-    for (at = 2u; at <= stage; at++) stage_step(hp, reward, pp, at);
+    if (stage < PRESTIGE_MIN_STAGE) bn_zero(pp);
+    else grown(pp, 1u, PP_GROWTH, (uint16_t)(stage - PRESTIGE_MIN_STAGE));
 }
 
 /* Stage values: the nearest ROM checkpoint at or below, then step
@@ -374,6 +374,28 @@ uint8_t econ_buy_upgrade_n(Run *r, World *w, uint8_t type, uint8_t kind, uint8_t
 static uint16_t mix(uint16_t h, uint16_t v)
 {
     return (uint16_t)(((uint16_t)(h << 1) | (uint16_t)(h >> 15)) ^ v);
+}
+
+static uint16_t mix_n(uint16_t h, const uint16_t *p, uint8_t n)
+{
+    while (n--) h = mix(h, *p++);
+    return h;
+}
+
+uint16_t econ_tuning_id(void) BB_BANKED
+{
+    uint16_t h = 0x4243u;
+
+    h = mix_n(h, ball_price0, BALL_TYPES);
+    h = mix_n(h, ball_growth, BALL_TYPES);
+    h = mix_n(h, &upg_price0[0][0], UPG_KINDS * BALL_TYPES);
+    h = mix_n(h, upg_growth, UPG_KINDS);
+    h = mix_n(h, hp0, BRICK_SIZES);
+    h = mix_n(h, reward0, BRICK_SIZES);
+    h = mix(h, HP_GROWTH);
+    h = mix(h, REWARD_GROWTH);
+    h = mix(h, PP_GROWTH);
+    return mix(h, PRESTIGE_MIN_STAGE);
 }
 
 static uint16_t mix_bn(uint16_t h, const BigNum *a)

@@ -103,7 +103,49 @@ static void test_round_trip(void)
     }
 
     /* golden: the packed bytes' checksum, so PC and Z80 write identical saves */
-    CHECK_EQ16((uint16_t)(slot[0][SAVE_SLOT_SIZE - 2u] | (slot[0][SAVE_SLOT_SIZE - 1u] << 8)), 0xD42F);
+    CHECK_EQ16((uint16_t)(slot[0][SAVE_SLOT_SIZE - 2u] | (slot[0][SAVE_SLOT_SIZE - 1u] << 8)), 0x497C);
+}
+
+/* Rewrites a slot's checksum after a test edits its bytes (as save.c). */
+static void reseal(uint8_t *buf)
+{
+    uint8_t s1 = 0, s2 = 0;
+    uint16_t i;
+
+    for (i = 0; i < SAVE_SLOT_SIZE - 2u; i++) {
+        s1 = (uint8_t)(s1 + buf[i]);
+        s2 = (uint8_t)(s2 + s1);
+    }
+    buf[SAVE_SLOT_SIZE - 2u] = s1;
+    buf[SAVE_SLOT_SIZE - 1u] = s2;
+}
+
+/* Saved caches are trusted while the tuning is the same, and recomputed
+   when its fingerprint differs (a tuning change since the save). */
+static void test_tuning_change(void)
+{
+    BigNum wrong;
+    uint16_t seq;
+
+    make_game();
+    econ_fixed(&wrong, 77u);
+    tm.dmg_mult = wrong;                    /* caches that don't match the levels */
+    r.hp[0] = wrong;
+    save_pack(slot[0], 1u, &tm, &r, &w, 0u);
+
+    world_init(&w2, 9u);
+    (void)save_unpack(slot[0], &tm2, &r2, &w2);
+    CHECK(same_bn(&tm2.dmg_mult, &wrong));  /* same tuning: loaded as saved */
+    CHECK(same_bn(&r2.hp[0], &wrong));
+
+    slot[0][6] ^= 0x01u;                    /* econ tuning id */
+    slot[0][8] ^= 0x01u;                    /* meta tuning id */
+    reseal(slot[0]);
+    CHECK(save_valid(slot[0], &seq));
+    (void)save_unpack(slot[0], &tm2, &r2, &w2);
+    CHECK(!same_bn(&tm2.dmg_mult, &wrong)); /* recomputed */
+    CHECK(!same_bn(&r2.hp[0], &wrong));
+    CHECK(cache_matches_recompute());
 }
 
 static void test_slots(void)
@@ -150,5 +192,6 @@ void test_save(void)
 {
     test_round_trip();
     test_slots();
+    test_tuning_change();
     test_between_runs();
 }

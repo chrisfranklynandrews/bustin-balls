@@ -29,13 +29,6 @@ static double fx(const BigNum *a)
     return v / 65536.0;
 }
 
-static double pp_at(uint16_t stage)
-{
-    BigNum p;
-    prestige_points(stage, &p);
-    return fx(&p);
-}
-
 static unsigned owned_total(void)
 {
     uint8_t t;
@@ -80,7 +73,7 @@ static void curve(unsigned hours)
                    (double)(cur > last ? cur : last) / SIM_HZ, cash, owned_total());
             for (t = 0; t < BALL_TYPES; t++)
                 printf("%3u/%-3u ", r.level[t][UPG_SPEED], r.level[t][UPG_POWER]);
-            printf("  %.0f\n", pp_at(r.stage));
+            printf("  %.0f\n", fx(&r.pp_gain));
             cp++;
         }
     }
@@ -135,7 +128,7 @@ static void runs(unsigned nruns, unsigned max_min, unsigned stuck)
             if (tick >= 4 * max_ticks) break;   /* never reached the minimum stage: give up */
         }
         end_stage = r.stage;
-        pp_got = pp_at(r.stage);
+        pp_got = fx(&r.pp_gain);           /* the game's own cached value */
         total_min += (double)tick / SIM_HZ / 60.0;
         printf("%4u  %5.1f  %7.2f  %3u-%-3u  %9.0f  %4u/%-4u  %c%c%c%c  ",
                run, (double)tick / SIM_HZ / 60.0, total_min / 60.0, start_stage, end_stage,

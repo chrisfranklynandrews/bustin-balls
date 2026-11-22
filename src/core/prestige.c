@@ -19,7 +19,8 @@ static const uint16_t unlock_price[BALL_TYPES] = { 0u, 25u, 75u, 150u };
 #define STAR_GROWTH   6144u      /* x1.5 per star */
 #define STAR_EFFECT   6144u      /* x1.5 damage per star */
 #define STAR_MAX      255u
-
+/* PRESTIGE_MIN_STAGE and PP_GROWTH (the PP formula) are in economy.h: stage
+   values cache the PP gain per stage. */
 
 /* ======================================================================== */
 
@@ -52,8 +53,8 @@ void meta_refresh(Meta *m) BB_BANKED
 
 void prestige_points(uint16_t stage, BigNum *out) BB_BANKED
 {
-    BigNum hp[BRICK_SIZES], reward[BRICK_SIZES];
-    econ_stage_slow(stage, hp, reward, out);
+    if (stage < PRESTIGE_MIN_STAGE) bn_zero(out);
+    else econ_grown(out, 1u, PP_GROWTH, (uint16_t)(stage - PRESTIGE_MIN_STAGE));
 }
 
 void meta_mods(const Meta *m, RunMods *out) BB_BANKED
@@ -187,6 +188,19 @@ bool meta_buy_star(Meta *m, uint8_t type) BB_BANKED
 static uint16_t mix(uint16_t h, uint16_t v)
 {
     return (uint16_t)(((uint16_t)(h << 1) | (uint16_t)(h >> 15)) ^ v);
+}
+
+uint16_t meta_tuning_id(void) BB_BANKED
+{
+    uint16_t h = 0x5050u;
+    uint8_t i;
+
+    for (i = 0; i < PU_COUNT; i++) h = mix(mix(h, pu_price0[i]), pu_growth[i]);
+    h = mix(h, DAMAGE_PER_LEVEL);
+    h = mix(h, CASH_PER_LEVEL);
+    h = mix(h, STAR_PRICE0);
+    h = mix(h, STAR_GROWTH);
+    return mix(h, STAR_EFFECT);
 }
 
 uint16_t meta_checksum(const Meta *m) BB_BANKED

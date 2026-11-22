@@ -54,8 +54,15 @@ void econ_mods_default(RunMods *m) BB_BANKED;
 #define PRICE_CKPT_SHIFT 4u
 #define PRICE_CKPTS      ((OWNED_MAX >> PRICE_CKPT_SHIFT) + 1u)
 
-/* Prestiging is possible from this stage (prestige.h). */
+/*
+ * Prestige tuning that stage values depend on: PP for prestiging at stage s
+ * is 1.1^(s - PRESTIGE_MIN_STAGE) (prestige.h), cached per stage in
+ * Run.pp_gain and in the ROM stage table. Changing either needs
+ * `make stage-table` (the tests say so). The rest of the prestige tuning is
+ * in prestige.c.
+ */
 #define PRESTIGE_MIN_STAGE 25u
+#define PP_GROWTH          4506u    /* x1.1 per stage (Q4.12) */
 
 typedef struct {
     RunMods  mods;
@@ -147,5 +154,11 @@ void econ_refresh_light(Run *r, World *w) BB_BANKED;
 
 /* Order-sensitive digest of the run state, for PC-vs-Z80 cross-checks. */
 uint16_t econ_checksum(const Run *r) BB_BANKED;
+/*
+ * Fingerprint of the tuning that Run's cached values come from (prices and
+ * stage values). Saves store it; a different one at load means the tuning
+ * changed since, and the caches are recomputed (save.h).
+ */
+uint16_t econ_tuning_id(void) BB_BANKED;
 
 #endif

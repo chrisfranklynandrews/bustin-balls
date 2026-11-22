@@ -9,6 +9,13 @@
 #include "economy.h"
 #include "stage_table.h"
 
+/* economy.o calls the table; the generator never does, and doesn't link the
+   old table (whose shape may no longer compile). */
+void stage_table_get(uint8_t k, BigNum *hp, BigNum *reward, BigNum *pp) BB_BANKED
+{
+    (void)k; (void)hp; (void)reward; (void)pp;
+}
+
 static void put(FILE *f, const BigNum *v, uint8_t n)
 {
     uint8_t i;
@@ -49,6 +56,5 @@ int main(int argc, char **argv)
           "    }\n"
           "    *pp = table[k][2u * BRICK_SIZES];\n"
           "}\n", f);
-    fclose(f);
-    return 0;
+    return fclose(f) == 0 ? 0 : 1;
 }

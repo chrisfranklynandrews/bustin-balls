@@ -70,9 +70,19 @@ if [ -n "$mode" ] && [ "$end" -gt $(( 0x$mode )) ]; then
     printf 'check-map: code ends at 0x%04X, past the 0x%s limit (%s)\n' "$end" "$mode" "$map" >&2
     exit 1
 fi
-# the data must end with room left for the stack at the top of the 64KB
+# the data must end with room left for the stack at the top of the 64KB:
+# _DATA, and _INITIALIZED (initialised globals), which the linker puts after it
 dsize=$(sed -n 's/^_DATA  *[0-9A-Fa-f]*  *\([0-9A-Fa-f]*\) =.*/\1/p' "$map" | head -1)
+if [ -z "$dsize" ]; then
+    echo "check-map: can't read the _DATA size from $map" >&2
+    exit 1
+fi
 dend=$(( start + 0x$dsize ))
+ibase=$(sed -n 's/^ *\([0-9A-Fa-f]*\)  *s__INITIALIZED .*/\1/p' "$map" | head -1)
+ilen=$(sed -n 's/^ *\([0-9A-Fa-f]*\)  *l__INITIALIZED .*/\1/p' "$map" | head -1)
+if [ -n "$ibase" ] && [ -n "$ilen" ] && [ $(( 0x$ibase + 0x$ilen )) -gt "$dend" ]; then
+    dend=$(( 0x$ibase + 0x$ilen ))
+fi
 if [ "$dend" -gt $(( 0xF000 )) ]; then
     printf 'check-map: data ends at 0x%X, past 0xF000 (4KB kept for the stack) (%s)\n' "$dend" "$map" >&2
     exit 1

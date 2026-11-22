@@ -15,7 +15,10 @@
  * prestige modifiers: recomputing those steps through every purchase, level
  * and stage (about 34M T, over 9 s, for a late game on
  * Z80), so they're saved as they are - bit-identical to a recompute by design
- * (economy.h), and the tests check that. Not saved: the bricks of the current
+ * (economy.h), and the tests check that. Each save also stores fingerprints
+ * of the tuning the caches came from (econ_tuning_id, meta_tuning_id): if
+ * the tuning has changed since, loading recomputes that side's caches, once
+ * and slowly, so a tuning change needs no new format version. Not saved: the bricks of the current
  * stage (a loaded game restarts the stage) and what's cheap to recompute
  * (power, paid rewards).
  */
@@ -27,8 +30,8 @@
 #include "prestige.h"
 #include "world.h"
 
-#define SAVE_VERSION   3u      /* 2: mod-256 Fletcher; 3: prestige caches, PP gain */
-#define SAVE_SLOT_SIZE 768u      /* about 730 used (checked at compile time) */
+#define SAVE_VERSION   4u      /* 2: mod-256 Fletcher; 3: prestige caches, PP gain; 4: tuning ids */
+#define SAVE_SLOT_SIZE 768u      /* 722 used (checked at compile time) */
 #define SAVE_SLOTS     2u
 
 /* SaveState.flags */

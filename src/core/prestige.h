@@ -95,5 +95,8 @@ void     meta_star_price(const Meta *m, uint8_t type, BigNum *out) BB_BANKED;
 bool     meta_buy_star(Meta *m, uint8_t type) BB_BANKED;
 
 uint16_t meta_checksum(const Meta *m) BB_BANKED;
+/* Fingerprint of the tuning Meta's cached values come from (see
+   econ_tuning_id). */
+uint16_t meta_tuning_id(void) BB_BANKED;
 
 #endif
