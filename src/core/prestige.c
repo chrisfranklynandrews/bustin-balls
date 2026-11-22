@@ -19,8 +19,8 @@ static const uint16_t unlock_price[BALL_TYPES] = { 0u, 25u, 75u, 150u };
 #define STAR_GROWTH   6144u      /* x1.5 per star */
 #define STAR_EFFECT   6144u      /* x1.5 damage per star */
 #define STAR_MAX      255u
-
-#define PP_GROWTH     4506u      /* x1.1 per stage beyond PRESTIGE_MIN_STAGE */
+/* PRESTIGE_MIN_STAGE and PP_GROWTH (the PP formula) are in economy.h: stage
+   values cache the PP gain per stage. */
 
 /* ======================================================================== */
 
@@ -35,35 +35,35 @@ void meta_init(Meta *m) BB_BANKED
     m->unlocked = (uint8_t)(1u << BALL_BASIC);
     m->prestiges = 0;
     m->best_stage = 0;
+    meta_refresh(m);
+}
+
+void meta_refresh(Meta *m) BB_BANKED
+{
+    uint8_t i;
+
+    for (i = 0; i < PU_COUNT; i++) econ_grown(&m->up_price[i], pu_price0[i], pu_growth[i], m->level[i]);
+    for (i = 0; i < BALL_TYPES; i++) {
+        econ_grown(&m->star_price[i], STAR_PRICE0, STAR_GROWTH, m->stars[i]);
+        econ_grown(&m->star_mult[i], 1u, STAR_EFFECT, m->stars[i]);
+    }
+    econ_grown(&m->dmg_mult, 1u, DAMAGE_PER_LEVEL, m->level[PU_DAMAGE]);
+    econ_grown(&m->cash_mult, 1u, CASH_PER_LEVEL, m->level[PU_CASH]);
 }
 
 void prestige_points(uint16_t stage, BigNum *out) BB_BANKED
 {
-    if (stage < PRESTIGE_MIN_STAGE) {
-        bn_zero(out);
-        return;
-    }
-    econ_grown(out, 1u, PP_GROWTH, (uint16_t)(stage - PRESTIGE_MIN_STAGE));
-}
-
-/* f = mult^n as a fixed-point factor (mult in Q4.12) */
-static void factor(BigNum *f, uint16_t mult, uint8_t n)
-{
-    econ_grown(f, 1u, mult, n);
+    if (stage < PRESTIGE_MIN_STAGE) bn_zero(out);
+    else econ_grown(out, 1u, PP_GROWTH, (uint16_t)(stage - PRESTIGE_MIN_STAGE));
 }
 
 void meta_mods(const Meta *m, RunMods *out) BB_BANKED
 {
-    BigNum dmg, star;
     uint16_t cap;
     uint8_t t;
 
-    factor(&dmg, DAMAGE_PER_LEVEL, m->level[PU_DAMAGE]);
-    for (t = 0; t < BALL_TYPES; t++) {
-        factor(&star, STAR_EFFECT, m->stars[t]);
-        econ_mul_fixed(&out->power_mult[t], &dmg, &star);
-    }
-    factor(&out->cash_mult, CASH_PER_LEVEL, m->level[PU_CASH]);
+    for (t = 0; t < BALL_TYPES; t++) econ_mul_fixed(&out->power_mult[t], &m->dmg_mult, &m->star_mult[t]);
+    out->cash_mult = m->cash_mult;
     cap = (uint16_t)(BALL_CAP_START + (uint16_t)m->level[PU_CAPACITY] * BALL_CAP_STEP);
     out->ball_cap = cap > OWNED_MAX ? OWNED_MAX : cap;
     out->unlocked = m->unlocked;
@@ -84,7 +84,9 @@ void meta_reapply(const Meta *m, Run *r, World *w) BB_BANKED
     uint16_t start = r->mods.start_stage;   /* the run already started */
     meta_mods(m, &r->mods);
     r->mods.start_stage = start;
-    econ_refresh(r, w);
+    /* only power and paid rewards depend on the modifiers; a full
+       econ_refresh steps every price and stage (seconds late in a run) */
+    econ_refresh_light(r, w);
 }
 
 void meta_bank(Meta *m, Run *r) BB_BANKED
@@ -104,13 +106,10 @@ bool meta_can_prestige(const Run *r) BB_BANKED
 
 bool meta_end_run(Meta *m, Run *r, World *w) BB_BANKED
 {
-    BigNum pts;
-
     if (!meta_can_prestige(r)) return false;
     econ_collect(r, w);
     meta_bank(m, r);
-    prestige_points(r->stage, &pts);
-    bn_add(&m->pp, &m->pp, &pts);
+    bn_add(&m->pp, &m->pp, &r->pp_gain);
     if (r->stage > m->best_stage) m->best_stage = r->stage;
     m->prestiges++;
     return true;
@@ -131,7 +130,7 @@ bool meta_upgrade_maxed(const Meta *m, uint8_t pu) BB_BANKED
 
 void meta_upgrade_price(const Meta *m, uint8_t pu, BigNum *out) BB_BANKED
 {
-    econ_grown(out, pu_price0[pu], pu_growth[pu], m->level[pu]);
+    *out = m->up_price[pu];
 }
 
 bool meta_buy_upgrade(Meta *m, uint8_t pu) BB_BANKED
@@ -143,6 +142,10 @@ bool meta_buy_upgrade(Meta *m, uint8_t pu) BB_BANKED
     if (bn_cmp(&m->pp, &price) < 0) return false;
     bn_sub(&m->pp, &m->pp, &price);
     m->level[pu]++;
+    /* step the cached values one level, as meta_refresh would */
+    bn_mul_q12(&m->up_price[pu], &m->up_price[pu], pu_growth[pu]);
+    if (pu == PU_DAMAGE) bn_mul_q12(&m->dmg_mult, &m->dmg_mult, DAMAGE_PER_LEVEL);
+    if (pu == PU_CASH) bn_mul_q12(&m->cash_mult, &m->cash_mult, CASH_PER_LEVEL);
     return true;
 }
 
@@ -165,7 +168,7 @@ bool meta_buy_unlock(Meta *m, uint8_t type) BB_BANKED
 
 void meta_star_price(const Meta *m, uint8_t type, BigNum *out) BB_BANKED
 {
-    econ_grown(out, STAR_PRICE0, STAR_GROWTH, m->stars[type]);
+    *out = m->star_price[type];
 }
 
 bool meta_buy_star(Meta *m, uint8_t type) BB_BANKED
@@ -177,12 +180,27 @@ bool meta_buy_star(Meta *m, uint8_t type) BB_BANKED
     if (bn_cmp(&m->diamonds, &price) < 0) return false;
     bn_sub(&m->diamonds, &m->diamonds, &price);
     m->stars[type]++;
+    bn_mul_q12(&m->star_price[type], &m->star_price[type], STAR_GROWTH);
+    bn_mul_q12(&m->star_mult[type], &m->star_mult[type], STAR_EFFECT);
     return true;
 }
 
 static uint16_t mix(uint16_t h, uint16_t v)
 {
     return (uint16_t)(((uint16_t)(h << 1) | (uint16_t)(h >> 15)) ^ v);
+}
+
+uint16_t meta_tuning_id(void) BB_BANKED
+{
+    uint16_t h = 0x5050u;
+    uint8_t i;
+
+    for (i = 0; i < PU_COUNT; i++) h = mix(mix(h, pu_price0[i]), pu_growth[i]);
+    h = mix(h, DAMAGE_PER_LEVEL);
+    h = mix(h, CASH_PER_LEVEL);
+    h = mix(h, STAR_PRICE0);
+    h = mix(h, STAR_GROWTH);
+    return mix(h, STAR_EFFECT);
 }
 
 uint16_t meta_checksum(const Meta *m) BB_BANKED

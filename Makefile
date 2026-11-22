@@ -51,7 +51,11 @@ PC_CORE_CFLAGS := $(PC_CFLAGS) -mgeneral-regs-only
 Z80_CFLAGS := -mz80 --std-c11 $(INC)
 SMS_CFLAGS := $(Z80_CFLAGS) -I$(SMSLIB_INC) -Isrc/sms --peep-file $(PEEP_RULES)
 
-.PHONY: all test lint pc-test z80-test z80-bench pc-sim pc-calib pc-bot sms run clean
+# A recipe that fails (e.g. check-map) must not leave its target behind,
+# or the next make treats the broken file as up to date.
+.DELETE_ON_ERROR:
+
+.PHONY: all test lint pc-test z80-test z80-bench pc-sim pc-calib pc-bot stage-table sms run clean
 all: test pc-sim $(BUILD)/pc/ballbreaker-bot.exe sms
 
 test: lint pc-test z80-test
@@ -99,6 +103,17 @@ $(BUILD)/pc/ballbreaker-bot.exe: $(PC_CORE_OBJ) $(BUILD)/pc/src/pc/bot_main.o
 pc-bot: $(BUILD)/pc/ballbreaker-bot.exe
 	@$<
 
+# Regenerates src/core/stage_table.c from econ_stage_slow (stage_table.h).
+# Run after changing the stage HP/reward/PP tuning in economy.h/.c; the tests
+# fail until then. The generator doesn't link the old table (it has its own
+# stub), so a table whose shape changed can still be regenerated; it writes
+# a temporary file and renames it only when complete.
+$(BUILD)/pc/gen_stage_table.exe: $(filter-out %/stage_table.o,$(PC_CORE_OBJ)) $(BUILD)/pc/tools/gen_stage_table.o
+	$(CC_PC) $^ -o $@
+
+stage-table: $(BUILD)/pc/gen_stage_table.exe
+	$< src/core/stage_table.c.tmp && mv src/core/stage_table.c.tmp src/core/stage_table.c
+
 # Calibration build: same core, but room to simulate every owned ball for real.
 CALIB_CORE_OBJ := $(CORE_SRC:src/core/%.c=$(BUILD)/pc-calib/core/%.o)
 
@@ -117,25 +132,42 @@ pc-calib: $(BUILD)/pc-calib/ballbreaker-calib.exe
 	@$<
 
 # ---- Z80 tests under ucsim ---------------------------------------------
-Z80T_OBJ := $(patsubst %.c,$(BUILD)/z80test/%.rel,$(CORE_SRC) $(TEST_SRC) tests/support_z80.c)
+# Two programs (test_main.c TEST_PART): all the tests and the core no longer
+# fit one 64KB program. Each part links the whole core.
+Z80T_COMMON := $(patsubst %.c,$(BUILD)/z80test/%.rel,$(CORE_SRC) tests/testfw.c tests/support_z80.c)
+Z80T_PART1  := $(patsubst %.c,$(BUILD)/z80test/%.rel,tests/test_core.c tests/test_bignum.c tests/test_sim.c)
+Z80T_PART2  := $(patsubst %.c,$(BUILD)/z80test/%.rel,tests/test_economy.c tests/test_prestige.c tests/test_save.c)
 
 $(BUILD)/z80test/%.rel: %.c src/core/*.h tests/*.h
 	@mkdir -p $(@D)
 	$(SDCC) $(Z80_CFLAGS) -c $< -o $@
 
-# Data at 0xC000 (as on SMS) leaves 0x0200-0xBFFF for code. The linker does
-# NOT complain if code runs into data - the program just hangs - so
-# check-map fails the build if the code segment ends past the data start.
-$(BUILD)/z80test/test_core.ihx: $(Z80T_OBJ)
-	$(SDCC) -mz80 --data-loc 0xC000 $^ -o $@
-	@sh tools/check-map.sh $(BUILD)/z80test/test_core.map
+$(BUILD)/z80test/tests/test_main_p%.rel: tests/test_main.c src/core/*.h tests/*.h
+	@mkdir -p $(@D)
+	$(SDCC) $(Z80_CFLAGS) -DTEST_PART=$* -c $< -o $@
 
-z80-test: $(BUILD)/z80test/test_core.ihx
-	@echo "== core tests (Z80/sdcc under ucsim)"
-	@$(UCSIM) -q -I 'if=outputs[0xff]' -G $< < /dev/null 2>&1 | tr -d '\r' \
-	  | grep -vE '^(uCsim|This is free software|under certain conditions)' > $(BUILD)/z80test/out.txt; \
-	  cat $(BUILD)/z80test/out.txt; \
-	  grep -q '^RESULT: OK' $(BUILD)/z80test/out.txt
+# Data at 0xC000 leaves 0x0200-0xBFFF for code (each part uses about 41KB);
+# the tests' data (about 8KB, shared scratch state in tests.h) and the stack
+# fit above. The linker does
+# NOT complain if code runs into data - the program just hangs - so
+# check-map fails the build if the code ends past the data start or the
+# data past 0xF000.
+$(BUILD)/z80test/test_part1.ihx: $(BUILD)/z80test/tests/test_main_p1.rel $(Z80T_PART1) $(Z80T_COMMON)
+	$(SDCC) -mz80 --data-loc 0xC000 $^ -o $@
+	@sh tools/check-map.sh $(BUILD)/z80test/test_part1.map
+
+$(BUILD)/z80test/test_part2.ihx: $(BUILD)/z80test/tests/test_main_p2.rel $(Z80T_PART2) $(Z80T_COMMON)
+	$(SDCC) -mz80 --data-loc 0xC000 $^ -o $@
+	@sh tools/check-map.sh $(BUILD)/z80test/test_part2.map
+
+z80-test: $(BUILD)/z80test/test_part1.ihx $(BUILD)/z80test/test_part2.ihx
+	@echo "== core tests (Z80/sdcc under ucsim), part 1 and part 2"
+	@ok=0; for p in 1 2; do \
+	  $(UCSIM) -q -I 'if=outputs[0xff]' -G $(BUILD)/z80test/test_part$$p.ihx < /dev/null 2>&1 | tr -d '\r' \
+	    | grep -vE '^(uCsim|This is free software|under certain conditions)' > $(BUILD)/z80test/out$$p.txt; \
+	  cat $(BUILD)/z80test/out$$p.txt; \
+	  grep -q '^RESULT: OK' $(BUILD)/z80test/out$$p.txt || ok=1; \
+	done; exit $$ok
 
 # Cycle counts of core operations on the Z80 (slow: builds one binary per op)
 z80-bench:
@@ -175,8 +207,8 @@ $(SMSLIB_LIB): $(SMSLIB_OBJ)
 # is always mapped; these modules live in code banks paged into slot 1
 # (0x4000-0x7FFF) by SDCC's __banked call trampolines. Hot per-frame code
 # stays in bank 0. Their public functions are marked BB_BANKED (bb_types.h).
-SMS_BANK1_SRC := src/core/bignum.c src/core/economy.c src/core/prestige.c src/core/levels.c src/core/autoplay.c src/core/seek.c
-SMS_BANK2_SRC := src/sms/menu.c src/sms/tiles.c src/core/save.c src/sms/savegame.c
+SMS_BANK1_SRC := src/core/bignum.c src/core/economy.c src/core/levels.c src/core/autoplay.c src/core/seek.c
+SMS_BANK2_SRC := src/core/prestige.c src/sms/menu.c src/sms/tiles.c src/core/save.c src/sms/savegame.c src/core/stage_table.c
 SMS_BANKED_HDR := $(SMS_BANK1_SRC:.c=.h) $(SMS_BANK2_SRC:.c=.h)
 
 sms_obj = $(patsubst %.c,$(BUILD)/sms/%.rel,$(1))
