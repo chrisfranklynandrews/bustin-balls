@@ -1,6 +1,7 @@
 #include "world.h"
 #include "seek.h"
 #include "world_int.h"
+#include "field_build.h"
 
 const uint8_t ball_base_speed[BALL_TYPES] = {
     96u,  /* Basic:   0.375 cell/tick = 18.75 cells/s (150 px/s on SMS) */

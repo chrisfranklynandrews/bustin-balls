@@ -9,6 +9,7 @@
  */
 #include "SMSlib.h"
 #include "gfx.h"
+#include "flash.h"
 #include "tiles.h"
 #include "world.h"
 
@@ -253,8 +254,7 @@ void tiles_init(void) BB_BANKED
     /* Second copy of the font in grey (sprite palette colour 2) for dimmed
        text: unaffordable prices, locked or maxed items. */
     SMS_load1bppTiles(devkitSMS_font__tiles__1bpp, TILE_FONT_DIM, 768, 0, 2);
-    SMS_loadBGPalette(bg_palette);
-    SMS_loadSpritePalette(spr_palette);
+    flash_set_palettes(bg_palette, spr_palette);    /* keeps a RAM copy for flashes */
     SMS_setBackdropColor(0);
 
     make_brick_tiles();

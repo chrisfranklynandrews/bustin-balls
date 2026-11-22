@@ -10,9 +10,16 @@
 #include "savegame.h"
 #include "save.h"
 #include "game.h"
+#include "sound.h"
+#include "flash.h"
 #include <string.h>
 
 #define SLOT(i) (&SMS_SRAM[(uint16_t)(i) * SAVE_SLOT_SIZE])
+/* Options, after the slots and separate from them, so resetting the game
+   keeps them: 'O', 'P', flags (bit 0 sound on, bit 1 screen flashes OFF, so
+   older blocks read as flashes on), volume, check byte. */
+#define OPTS (&SMS_SRAM[(uint16_t)SAVE_SLOTS * SAVE_SLOT_SIZE])
+#define OPTS_CHECK(on, vol) ((uint8_t)(0xA5u ^ (on) ^ (uint8_t)((vol) << 1)))
 
 static uint8_t  buf[SAVE_SLOT_SIZE];
 static uint16_t seq;            /* sequence number of the newest save */
@@ -61,10 +68,53 @@ void savegame_corrupt_newest(void) BB_BANKED
     held = true;                /* or the next save would repair it */
 }
 
-void savegame_erase(void) BB_BANKED
+void savegame_reset(void) BB_BANKED
 {
     SMS_enableSRAM();
     memset(SMS_SRAM, 0, SAVE_SLOTS * SAVE_SLOT_SIZE);
     SMS_disableSRAM();
+    have_save = false;
+    held = false;
+    next_slot = 0;
+    seq = 0;
+}
+
+void options_load(void) BB_BANKED
+{
+    uint8_t *o;
+    uint8_t on, vol;
+
+    SMS_enableSRAM();
+    o = OPTS;
+    on = o[2];
+    vol = o[3];
+    if (o[0] != 'O' || o[1] != 'P' || on > 3u || vol >= SOUND_LEVELS || o[4] != OPTS_CHECK(on, vol)) {
+        on = 1u;                            /* none saved yet: defaults */
+        vol = SOUND_HIGH;
+    }
+    SMS_disableSRAM();
+    sound_enabled = (on & 1u) != 0u;
+    flash_on = (on & 2u) == 0u;
+    sound_set_volume(vol);
+}
+
+void options_save(void) BB_BANKED
+{
+    uint8_t *o;
+    uint8_t on = (uint8_t)((sound_enabled ? 1u : 0u) | (flash_on ? 0u : 2u));
+
+    SMS_enableSRAM();
+    o = OPTS;
+    o[0] = 'O';
+    o[1] = 'P';
+    o[2] = on;
+    o[3] = sound_volume;
+    o[4] = OPTS_CHECK(on, sound_volume);
+    SMS_disableSRAM();
+}
+
+void savegame_erase(void) BB_BANKED
+{
+    savegame_reset();
     held = true;                /* or the next save would bring it back */
 }

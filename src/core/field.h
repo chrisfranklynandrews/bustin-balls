@@ -5,7 +5,7 @@
  * small 1x1 (hard). Every cell a brick covers stores its index.
  *
  * HP is a 16-bit fraction of the brick's full HP (HP_FULL). Damage arrives
- * already converted to these units (see hp_units_per_hit), so a hit is a
+ * already converted to these units (see economy.h hp_units_per_hit), so a hit is a
  * 16-bit subtraction - no big-number maths per hit.
  */
 #ifndef BB_FIELD_H
@@ -13,7 +13,6 @@
 
 #include "bb_types.h"
 #include "config.h"
-#include "bignum.h"
 
 #define BRICK_NONE 0xFFu
 #define HP_FULL    0xFFFFu
@@ -60,9 +59,7 @@ typedef struct {
     uint16_t diamonds;
 } Field;
 
-void    field_clear(Field *f);
-/* False if out of bounds, overlapping another brick, or full. */
-bool    field_add_brick(Field *f, uint8_t x, uint8_t y, uint8_t size, uint8_t flags);
+/* Building a field (field_clear, field_add_brick): field_build.h. */
 /* Returns true if the hit destroyed the brick. */
 bool    field_hit(Field *f, uint8_t idx, uint16_t units);
 void    field_poison(Field *f, uint8_t idx);
@@ -74,17 +71,11 @@ bool    field_take_dirty(Field *f, uint8_t *idx);
  * stage was loaded); changes after this call are queued again as normal.
  */
 void    field_dirty_reset(Field *f);
+/* Queues brick idx for redraw (or flags a full redraw if the queue is full). */
+void    field_mark_dirty(Field *f, uint8_t idx);
 void    field_collect_kills(Field *f, uint16_t kills[BRICK_SIZES], uint16_t cash_kills[BRICK_SIZES], uint16_t *diamonds);
 
 uint8_t brick_w(uint8_t size);
 uint8_t brick_h(uint8_t size);
-
-/*
- * Converts big-number damage against a brick's full HP into HP units per hit:
- * round(damage / max_hp * 65536), clamped to 1..HP_FULL. 1 unit minimum means
- * every hit makes progress (slightly generous); HP_FULL means one-hit kill.
- * Slow (big-number division): call on stage change / upgrade, not per hit.
- */
-uint16_t hp_units_per_hit(const BigNum *damage, const BigNum *max_hp);
 
 #endif

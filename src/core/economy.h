@@ -119,6 +119,14 @@ bool econ_buy_upgrade(Run *r, World *w, uint8_t type, uint8_t kind) BB_BANKED;
 uint8_t econ_buy_ball_n(Run *r, World *w, uint8_t type, uint8_t qty) BB_BANKED;
 uint8_t econ_buy_upgrade_n(Run *r, World *w, uint8_t type, uint8_t kind, uint8_t qty) BB_BANKED;
 
+/*
+ * Converts big-number damage against a brick's full HP into HP units per hit
+ * (field.h): round(damage / max_hp * 65536), clamped to 1..HP_FULL. 1 unit
+ * minimum means every hit makes progress (slightly generous); HP_FULL means
+ * one-hit kill. Slow (big-number division): on stage change / upgrade only.
+ */
+uint16_t hp_units_per_hit(const BigNum *damage, const BigNum *max_hp) BB_BANKED;
+
 /* Fixed-point helpers shared with prestige.c */
 void econ_fixed(BigNum *out, uint32_t whole) BB_BANKED;
 /* out = p0 * g^n (g in Q4.12), truncated at each step */

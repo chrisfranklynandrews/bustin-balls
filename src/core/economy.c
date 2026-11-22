@@ -109,6 +109,19 @@ static void calc_paid(Run *r)
     for (s = 0; s < BRICK_SIZES; s++) econ_mul_fixed(&r->reward_paid[s], &r->reward[s], &r->mods.cash_mult);
 }
 
+/* See economy.h. */
+uint16_t hp_units_per_hit(const BigNum *damage, const BigNum *max_hp) BB_BANKED
+{
+    BigNum scaled;
+    uint32_t q;
+
+    if (bn_is_zero(max_hp) || bn_cmp(damage, max_hp) >= 0) return HP_FULL;
+    bn_shl(&scaled, damage, 16u);           /* damage * 65536 */
+    q = bn_div_u32(&scaled, max_hp);        /* < 65536 since damage < max_hp */
+    if (q == 0u) return 1u;
+    return q > HP_FULL ? HP_FULL : (uint16_t)q;
+}
+
 /* Pushes speed and damage-per-hit for type t into the world. */
 static void push_type(const Run *r, World *w, uint8_t t)
 {
