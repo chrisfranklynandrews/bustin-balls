@@ -25,6 +25,7 @@
 #include "panel.h"
 #include "menu.h"
 #include "sound.h"
+#include "flash.h"
 
 /* Display refresh. Emulicious defaults to NTSC; PAL detection comes later. */
 #define FRAME_HZ 60u
@@ -306,6 +307,7 @@ void main(void)
     for (;;) {
         SMS_waitForVBlank();
         SMS_copySpritestoSAT();         /* sprites prepared last frame */
+        if (flash_active) flash_frame();   /* palette writes while still in VBlank */
 
         if (profiler) gfx_profile_colour(RGB(0,0,2));
         /* the game keeps running in the menu, except between runs */

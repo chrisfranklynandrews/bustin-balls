@@ -11,11 +11,13 @@
 #include "save.h"
 #include "game.h"
 #include "sound.h"
+#include "flash.h"
 #include <string.h>
 
 #define SLOT(i) (&SMS_SRAM[(uint16_t)(i) * SAVE_SLOT_SIZE])
 /* Options, after the slots and separate from them, so resetting the game
-   keeps them: 'O', 'P', sound on, volume, check byte. */
+   keeps them: 'O', 'P', flags (bit 0 sound on, bit 1 screen flashes OFF, so
+   older blocks read as flashes on), volume, check byte. */
 #define OPTS (&SMS_SRAM[(uint16_t)SAVE_SLOTS * SAVE_SLOT_SIZE])
 #define OPTS_CHECK(on, vol) ((uint8_t)(0xA5u ^ (on) ^ (uint8_t)((vol) << 1)))
 
@@ -86,19 +88,20 @@ void options_load(void) BB_BANKED
     o = OPTS;
     on = o[2];
     vol = o[3];
-    if (o[0] != 'O' || o[1] != 'P' || on > 1u || vol >= SOUND_LEVELS || o[4] != OPTS_CHECK(on, vol)) {
+    if (o[0] != 'O' || o[1] != 'P' || on > 3u || vol >= SOUND_LEVELS || o[4] != OPTS_CHECK(on, vol)) {
         on = 1u;                            /* none saved yet: defaults */
         vol = SOUND_HIGH;
     }
     SMS_disableSRAM();
-    sound_enabled = on != 0u;
+    sound_enabled = (on & 1u) != 0u;
+    flash_on = (on & 2u) == 0u;
     sound_set_volume(vol);
 }
 
 void options_save(void) BB_BANKED
 {
     uint8_t *o;
-    uint8_t on = sound_enabled ? 1u : 0u;
+    uint8_t on = (uint8_t)((sound_enabled ? 1u : 0u) | (flash_on ? 0u : 2u));
 
     SMS_enableSRAM();
     o = OPTS;

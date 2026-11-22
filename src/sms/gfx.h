@@ -56,4 +56,5 @@ uint16_t gfx_icon_tile(uint8_t type, bool selected);
 /* Profiler: set BG colour 0 (shows as a band in empty background). */
 void gfx_profile_colour(uint8_t sms_colour);
 
+
 #endif

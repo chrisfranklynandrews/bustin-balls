@@ -119,7 +119,8 @@ Not needed: the SMS build runs fast enough in Emulicious to play and judge the g
 - Level formats + simple editor in `tools/`; abstract and silhouette levels.
 - ✅ PSG sound effects: own player in the VBlank interrupt, effects as step tables (user decision over PSGlib + tracker); hit, break, cash, diamond, stage clear, buy, sell, deny, move, prestige (design.md §7 "Sound"). Played by the user: fine for now; tuning may follow longer play. Music: later, maybe PSGlib.
 - ✅ OPTIONS page in the Pause menu (user request): sound on/off, volume, RESET GAME (confirm with a second press); options saved in SRAM apart from the game. User-tested: settings survive a power cycle, reset works.
-- Effects for breaking bricks and prestiging.
+- ✅ Effects for breaking bricks (Phase 7: flash, debris).
+- ✅ Prestige screen flash (fade to white and back) with a SCREEN FLASHES option. A stage-clear flash was tried and dropped by the user (design.md §7).
 
 ## Phase 10 — Polish & release
 - Verify NTSC timing, test in more than one emulator, write the README/manual, release the ROM.

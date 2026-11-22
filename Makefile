@@ -208,7 +208,7 @@ $(SMSLIB_LIB): $(SMSLIB_OBJ)
 # (0x4000-0x7FFF) by SDCC's __banked call trampolines. Hot per-frame code
 # stays in bank 0. Their public functions are marked BB_BANKED (bb_types.h).
 SMS_BANK1_SRC := src/core/bignum.c src/core/economy.c src/core/field_build.c src/core/levels.c src/core/autoplay.c src/core/seek.c
-SMS_BANK2_SRC := src/core/prestige.c src/sms/menu.c src/sms/tiles.c src/core/save.c src/sms/savegame.c src/core/stage_table.c
+SMS_BANK2_SRC := src/core/prestige.c src/sms/flash.c src/sms/menu.c src/sms/tiles.c src/core/save.c src/sms/savegame.c src/core/stage_table.c
 SMS_BANKED_HDR := $(SMS_BANK1_SRC:.c=.h) $(SMS_BANK2_SRC:.c=.h)
 
 sms_obj = $(patsubst %.c,$(BUILD)/sms/%.rel,$(1))

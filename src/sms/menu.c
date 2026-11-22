@@ -12,6 +12,7 @@
 #include "text.h"
 #include "savegame.h"
 #include "sound.h"
+#include "flash.h"
 
 #define MW 24u                  /* menu width: the playfield's columns */
 #define ROWS_PER_FRAME 3u
@@ -29,7 +30,7 @@
 #define STAR_LIMIT 255u
 
 enum { PG_PRESTIGE = 0, PG_UPGRADES, PG_DIAMONDS, PG_OPTIONS, PG_DEBUG, PAGES };
-enum { OPT_SOUND = 0, OPT_VOLUME, OPT_RESET, OPT_ITEMS };
+enum { OPT_SOUND = 0, OPT_VOLUME, OPT_FLASHES, OPT_RESET, OPT_ITEMS };
 /* Options page rows under the items: the RESET GAME confirmation. */
 #define ROW_OPT_INFO (ROW_ITEMS + OPT_ITEMS + 1u)
 enum { DBG_AUTOBUY = 0, DBG_PROFILER, DBG_BALLS, DBG_CASH, DBG_DIAMONDS, DBG_PP,
@@ -293,6 +294,11 @@ static void row_options(uint8_t y)
         rb_text(1, "VOLUME", sound_enabled ? TEXT_NORMAL : TEXT_DIM);
         rb_right(PRICE_X, PRICE_W, volume_name[sound_volume], sound_enabled ? TEXT_NORMAL : TEXT_DIM);
         break;
+    case ROW_ITEMS + OPT_FLASHES:
+        rb_cursor(OPT_FLASHES);
+        rb_text(1, "SCREEN FLASHES", TEXT_NORMAL);
+        rb_right(PRICE_X, PRICE_W, flash_on ? "ON" : "OFF", TEXT_NORMAL);
+        break;
     case ROW_ITEMS + OPT_RESET:
         rb_cursor(OPT_RESET);
         rb_text(1, "RESET GAME", TEXT_NORMAL);
@@ -488,6 +494,7 @@ static void activate(void)
         }
         (void)meta_end_run(&meta, &run, &w);
         sound_play(SFX_PRESTIGE);
+        flash_start();
         between = true;
         savegame_write(true);               /* PP banked: survives a power-off in the shop */
         enter_page(PG_UPGRADES);            /* straight to spending the PP */
@@ -515,6 +522,8 @@ static void activate(void)
         } else if (cursor == OPT_VOLUME) {
             if (!sound_enabled) { sound_play(SFX_DENY); return; }
             sound_set_volume((uint8_t)((sound_volume + 1u) % SOUND_LEVELS));
+        } else if (cursor == OPT_FLASHES) {
+            flash_on = !flash_on;
         } else if (!confirm) {
             confirm = true;
             sound_play(SFX_MOVE);
