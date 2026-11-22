@@ -104,7 +104,7 @@ Not needed: the SMS build runs fast enough in Emulicious to play and judge the g
 
 ## Phase 8 — Saving
 - ✅ Core save format (`src/core/save.c`): two slots, sequence numbers, Fletcher-16 checksum, little-endian bytes, cached prices so loading is fast (design.md §6). Tests on PC and Z80: round trip, loaded cache == full recompute, slot choice, corruption fallback, wrap-around, version, between-runs saves, golden bytes.
-- ✅ SMS: SRAM slots (`src/sms/savegame.c`, bank 2), load at boot, autosave at a stage clear after 30 s (2 min fallback) / on menu close / after menu purchases / after a prestige; DEBUG page SAVE NOW, CORRUPT NEWEST SAVE, ERASE SAVES.
+- ✅ SMS: SRAM slots (`src/sms/savegame.c`, bank 2), load at boot, autosave at a stage clear after 30 s (2 min fallback) / on menu close / after menu purchases / after a prestige; DEBUG page SAVE NOW, CORRUPT SAVE, ERASE SAVES.
 - ✅ Playtest fixes: run-shop actions reordered to BALL+ / SPD / POW / BALL− (selling is least wanted and was too easy to hit); missed button presses when a frame overran (late game, menu) — `main.c` now detects key edges against its own last read instead of SMSlib's per-VBlank copy.
 - ✅ Review fixes: debug corrupt/erase no longer undone by the next save; between-runs boot no longer builds the head-start run; checksum is mod-256 Fletcher (0x00/0xFF flips caught, 5× faster; format version 2); save_pack 709k → 212k T; timed autosave on a frame with no sim tick.
 - ✅ A save takes about 3.5 frames, so the timed autosave waits for a stage clear after 30 s (fallback 2 minutes) to hide the hitch (design.md §6).

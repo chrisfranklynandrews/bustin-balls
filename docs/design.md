@@ -267,7 +267,7 @@ Battery-backed cartridge SRAM (supported by emulators as `.srm`/`.sav`). Persist
 - **Autosave:** at the first stage clear after 30 s of play (the new stage hides the save's hitch), or after 2 minutes anyway when stuck on one stage; when the Pause menu closes; after every purchase in the menu (permanent progress); straight after a prestige, flagged "between runs", so a power-off in the shop reopens the shop on the next boot. Decided (user): writing a save takes about 3.5 frames (§4), so the timed save waits for a moment that hides it. The 2-minute fallback waits for a frame with no sim tick and does hitch. The timer counts main-loop passes, so it stretches when frames overrun, and restarts while the menu is open (closing it saves). A power-off loses at most about 30 s plus a stage, or 2 minutes on one stage.
 - **Run-shop purchases aren't saved straight away** (my recommendation after a review, not yet confirmed by the user): they only turn cash into balls and upgrades within the run, so a power-off loses no more than the rest of the run's unsaved progress. Saving per purchase would hitch on every press of a held BUY.
 - **Version:** a different format version counts as invalid (a new game). Fine during development; a release would need migration or a version bump policy.
-- **Debug page:** SAVE NOW, CORRUPT NEWEST SAVE (damages the newest slot; the next boot falls back to the other) and ERASE SAVES. After corrupt or erase, saving stops until reset (the item shows RESET), or the next save would undo it.
+- **Debug page:** SAVE NOW, CORRUPT SAVE (damages the newest slot; the next boot falls back to the other) and ERASE SAVES. After corrupt or erase, saving stops until reset (the item shows RESET), or the next save would undo it.
 
 ---
 

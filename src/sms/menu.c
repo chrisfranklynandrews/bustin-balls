@@ -312,7 +312,7 @@ static void row_debug(uint8_t y)
     case ROW_ITEMS + DBG_SAVE:
     case ROW_ITEMS + DBG_CORRUPT:
     case ROW_ITEMS + DBG_ERASE: {
-        static const char * const name[3] = { "SAVE NOW", "CORRUPT NEWEST SAVE", "ERASE SAVES" };
+        static const char * const name[3] = { "SAVE NOW", "CORRUPT SAVE", "ERASE SAVES" };
         uint8_t item = (uint8_t)(y - ROW_ITEMS);
         rb_cursor(item);
         rb_text(1, name[item - DBG_SAVE], TEXT_NORMAL);
