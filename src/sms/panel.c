@@ -19,6 +19,7 @@
 #include "game.h"
 #include "gfx.h"
 #include "text.h"
+#include "sound.h"
 
 #define PX 24u              /* panel's first column */
 #define PW 8u               /* panel width */
@@ -42,6 +43,8 @@ static BigNum refund;               /* BALL-: what selling pays, as last drawn *
 static uint8_t sel_type, sel_act, bulk_sel;
 static uint8_t pending;             /* purchases left in a bulk buy, one per frame */
 static uint8_t repeat;              /* Button 1 hold counter */
+static bool    fresh;               /* the pending buy started with a press, not a repeat */
+static bool    sounded;             /* this press's buy sound has played (once per bulk buy) */
 static bool    shop_dirty = true;
 static uint8_t price_state;
 static bool    price_afford;        /* as last drawn */
@@ -103,6 +106,17 @@ void panel_update(bool force)
             text_right(PX, ROW_PRICE, PW, price_str, afford ? TEXT_NORMAL : TEXT_DIM);
         }
     }
+}
+
+void panel_reset(void)
+{
+    sel_type = 0;
+    sel_act = 0;
+    bulk_sel = 0;
+    pending = 0;
+    repeat = 0;
+    fresh = false;
+    shop_dirty = true;
 }
 
 void panel_shop_dirty(void)
@@ -186,6 +200,8 @@ static bool buy_one(void)
 
 void panel_input(uint16_t pressed, uint16_t held)
 {
+    if (pressed & (PORT_A_KEY_UP | PORT_A_KEY_DOWN | PORT_A_KEY_LEFT | PORT_A_KEY_RIGHT))
+        sound_play(SFX_MOVE);
     if (pressed & PORT_A_KEY_UP)    { sel_type = (uint8_t)((sel_type + BALL_TYPES - 1u) % BALL_TYPES); pending = 0; shop_dirty = true; }
     if (pressed & PORT_A_KEY_DOWN)  { sel_type = (uint8_t)((sel_type + 1u) % BALL_TYPES); pending = 0; shop_dirty = true; }
     if (pressed & PORT_A_KEY_LEFT)  { sel_act = (uint8_t)((sel_act + ACTS - 1u) % ACTS); pending = 0; shop_dirty = true; }
@@ -193,6 +209,7 @@ void panel_input(uint16_t pressed, uint16_t held)
     if ((pressed & PORT_A_KEY_2) && run.mods.bulk) {
         bulk_sel = (uint8_t)((bulk_sel + 1u) % (run.mods.bulk + 1u));
         shop_dirty = true;
+        sound_play(SFX_MOVE);
     }
 
     /* Button 1 buys; held, it repeats after ~1/3 s, 6 times a second.
@@ -200,10 +217,15 @@ void panel_input(uint16_t pressed, uint16_t held)
     if (pressed & PORT_A_KEY_1) {
         pending = (sel_act == ACT_SELL) ? 1u : bulk_qty[bulk_sel];
         repeat = 0;
+        fresh = true;
+        sounded = false;
     } else if (held & PORT_A_KEY_1) {
         if (++repeat >= 20u) {
             repeat = 10u;
-            if (!pending) pending = (sel_act == ACT_SELL) ? 1u : bulk_qty[bulk_sel];
+            if (!pending) {
+                pending = (sel_act == ACT_SELL) ? 1u : bulk_qty[bulk_sel];
+                sounded = false;
+            }
         }
     }
 }
@@ -212,8 +234,15 @@ void panel_frame(void)
 {
     /* bulk buys go one purchase per frame, so a MAX buy never stalls the game */
     if (pending) {
-        if (buy_one()) pending--;
-        else pending = 0;
+        if (buy_one()) {
+            pending--;
+            if (!sounded) sound_play(sel_act == ACT_SELL ? SFX_SELL : SFX_BUY);
+            sounded = true;
+        } else {
+            if (fresh) sound_play(SFX_DENY);    /* held repeats fail quietly */
+            pending = 0;
+        }
+        fresh = false;
         if (!pending) shop_dirty = true;
     }
     if (shop_dirty && !pending) draw_shop();

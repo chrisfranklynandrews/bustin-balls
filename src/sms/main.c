@@ -24,6 +24,7 @@
 #include "game.h"
 #include "panel.h"
 #include "menu.h"
+#include "sound.h"
 
 /* Display refresh. Emulicious defaults to NTSC; PAL detection comes later. */
 #define FRAME_HZ 60u
@@ -147,10 +148,14 @@ static void draw_brick(uint8_t idx)
 {
     const Brick *b = &w.field.bricks[idx];
 
-    if (b->info & BI_ALIVE)
+    /* kill sounds come from simulate(), which sees every kill; this queue
+       can drop bricks (overflow, new stage) */
+    if (b->info & BI_ALIVE) {
         paint_brick(b, fx_start(idx, FLASH_FRAMES) ? PAINT_FLASH : PAINT_NORMAL);
-    else
+        sound_play(SFX_HIT);
+    } else {
         paint_brick(b, fx_start(idx, 2u * DEBRIS_LEN) ? PAINT_DEBRIS0 : PAINT_NORMAL);
+    }
 }
 
 /* One playfield row straight from the cell map. */
@@ -238,6 +243,13 @@ static void draw_balls(void)
    second. Returns true if at least one tick ran. */
 static bool stage_cleared;             /* this frame: for the autosave */
 
+/* Cash-brick kills not yet collected by the economy. */
+static uint16_t cash_kills(void)
+{
+    const uint16_t *k = w.field.cash_kills;
+    return (uint16_t)(k[0] + k[1] + k[2]);
+}
+
 static bool simulate(void)
 {
     static uint8_t acc = 0;
@@ -245,8 +257,18 @@ static bool simulate(void)
 
     acc = (uint8_t)(acc + SIM_HZ);
     while (acc >= FRAME_HZ) {
+        uint8_t alive = w.field.alive;
+        uint16_t dia = w.field.diamonds, cash = cash_kills();
+
         acc = (uint8_t)(acc - FRAME_HZ);
         world_step(&w);
+        /* kill sounds from the counters: every kill, even ones the redraw
+           queue drops (overflow, the last brick of a stage) */
+        if (w.field.alive != alive) {
+            sound_play(SFX_BREAK);
+            if (w.field.diamonds != dia) sound_play(SFX_DIAMOND);
+            else if (cash_kills() != cash) sound_play(SFX_CASH);
+        }
         ticked = true;
         sim_ticks++;
         if (sim_ticks % 10u == 0u) {                           /* 5x per second */
@@ -271,6 +293,8 @@ void main(void)
 
     SMS_VRAMmemsetW(0, 0x0000, 16384);
     tiles_init();
+    sound_init();
+    options_load();                         /* sound settings, kept apart from the saves */
     world_init(&w, 1u);
     meta_init(&meta);
     loaded = savegame_load();               /* restores meta, run and balls */
@@ -322,6 +346,7 @@ void main(void)
             }
         }
 
+        if (stage_cleared) sound_play(SFX_STAGE);
         stage_cleared = false;
 
         /* HUD values on a frame with no sim tick (1 in 6 on NTSC): spare time */

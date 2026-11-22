@@ -117,7 +117,8 @@ Not needed: the SMS build runs fast enough in Emulicious to play and judge the g
 
 ## Phase 9 — Content & juice
 - Level formats + simple editor in `tools/`; abstract and silhouette levels.
-- PSG sound effects (and maybe music) via PSGlib. Run the PSG update from the VBlank interrupt, not the main loop: a save blocks the main loop for about 4 frames (design.md §6), which would be a gap in the music.
+- ✅ PSG sound effects: own player in the VBlank interrupt, effects as step tables (user decision over PSGlib + tracker); hit, break, cash, diamond, stage clear, buy, sell, deny, move, prestige (design.md §7 "Sound"). Played by the user: fine for now; tuning may follow longer play. Music: later, maybe PSGlib.
+- ✅ OPTIONS page in the Pause menu (user request): sound on/off, volume, RESET GAME (confirm with a second press); options saved in SRAM apart from the game. User-tested: settings survive a power cycle, reset works.
 - Effects for breaking bricks and prestiging.
 
 ## Phase 10 — Polish & release

@@ -1,4 +1,5 @@
 #include "levels.h"
+#include "field_build.h"
 
 void level_load_test(Field *f, uint8_t variant) BB_BANKED
 {

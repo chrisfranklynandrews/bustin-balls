@@ -20,6 +20,8 @@ void panel_input(uint16_t pressed, uint16_t held);
 void panel_frame(void);
 /* Prices or availability changed outside the panel (new run, menu purchases,
    bot purchases): recompute the shop rows. */
+/* RESET GAME: cancels a bulk buy in progress, cursor back to the start. */
+void panel_reset(void);
 void panel_shop_dirty(void);
 
 #endif

@@ -44,7 +44,7 @@ Emulicious keys (defaults on this setup): **A** = Button 1, **S** = Button 2, ar
 
 Current ROM controls:
 - **Run shop (side panel):** Up/Down picks a ball type, Left/Right picks BALL+ / SPD / POW / BALL− (BALL− last, so it is hard to land on by accident), Button 1 buys or sells (hold to repeat), Button 2 cycles the bulk amount (once unlocked).
-- **Pause:** opens or closes the menu. Left/Right changes page (PRESTIGE, UPGRADES, DIAMONDS, DEBUG), Up/Down picks an item, Button 1 buys or confirms, and Button 2 closes. The game keeps running underneath.
+- **Pause:** opens or closes the menu. Left/Right changes page (PRESTIGE, UPGRADES, DIAMONDS, OPTIONS, DEBUG), Up/Down picks an item, Button 1 buys or confirms, and Button 2 closes. The game keeps running underneath.
 - **DEBUG page:** auto-buy bot (not a game feature), CPU profiler band (blue = simulation, red = drawing; a band at the top of the screen means the work ran past vblank), and +10 free balls.
 
 ## Layout

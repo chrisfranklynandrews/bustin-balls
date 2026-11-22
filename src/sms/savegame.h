@@ -25,4 +25,11 @@ void savegame_corrupt_newest(void) BB_BANKED;
    until reset. */
 void savegame_erase(void) BB_BANKED;
 
+/* Options page RESET GAME: erases both slots (not the options) and keeps
+   saving; the caller starts the new game. */
+void savegame_reset(void) BB_BANKED;
+/* Sound options in their own SRAM block (defaults if none saved). */
+void options_load(void) BB_BANKED;
+void options_save(void) BB_BANKED;
+
 #endif

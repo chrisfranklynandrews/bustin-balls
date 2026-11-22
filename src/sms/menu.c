@@ -11,6 +11,7 @@
 #include "gfx.h"
 #include "text.h"
 #include "savegame.h"
+#include "sound.h"
 
 #define MW 24u                  /* menu width: the playfield's columns */
 #define ROWS_PER_FRAME 3u
@@ -27,15 +28,19 @@
 #define SLOT_BALANCE 7u
 #define STAR_LIMIT 255u
 
-enum { PG_PRESTIGE = 0, PG_UPGRADES, PG_DIAMONDS, PG_DEBUG, PAGES };
+enum { PG_PRESTIGE = 0, PG_UPGRADES, PG_DIAMONDS, PG_OPTIONS, PG_DEBUG, PAGES };
+enum { OPT_SOUND = 0, OPT_VOLUME, OPT_RESET, OPT_ITEMS };
+/* Options page rows under the items: the RESET GAME confirmation. */
+#define ROW_OPT_INFO (ROW_ITEMS + OPT_ITEMS + 1u)
 enum { DBG_AUTOBUY = 0, DBG_PROFILER, DBG_BALLS, DBG_CASH, DBG_DIAMONDS, DBG_PP,
        DBG_SAVE, DBG_CORRUPT, DBG_ERASE, DBG_ITEMS };
 static uint8_t dbg_done = 0xFFu;    /* save item last used, marked DONE */
 /* Debug page info rows, below the items. */
 #define ROW_DBG_INFO (ROW_ITEMS + DBG_ITEMS + 1u)
 
-static const char * const page_title[PAGES] = { "PRESTIGE", "UPGRADES", "DIAMONDS", "DEBUG" };
-static const uint8_t page_items[PAGES] = { 1u, PU_COUNT, BALL_TYPES, DBG_ITEMS };
+static const char * const page_title[PAGES] = { "PRESTIGE", "UPGRADES", "DIAMONDS", "OPTIONS", "DEBUG" };
+static const uint8_t page_items[PAGES] = { 1u, PU_COUNT, BALL_TYPES, OPT_ITEMS, DBG_ITEMS };
+static const char * const volume_name[SOUND_LEVELS] = { "LOW", "MED", "HIGH" };
 
 static const char * const pu_name[PU_COUNT] = {
     "DAMAGE", "CASH", "HEAD START", "START BALLS", "CAPACITY", "BULK BUY",
@@ -275,6 +280,47 @@ static void row_diamonds(uint8_t y)
     }
 }
 
+static void row_options(uint8_t y)
+{
+    switch (y) {
+    case ROW_ITEMS + OPT_SOUND:
+        rb_cursor(OPT_SOUND);
+        rb_text(1, "SOUND", TEXT_NORMAL);
+        rb_right(PRICE_X, PRICE_W, sound_enabled ? "ON" : "OFF", TEXT_NORMAL);
+        break;
+    case ROW_ITEMS + OPT_VOLUME:
+        rb_cursor(OPT_VOLUME);
+        rb_text(1, "VOLUME", sound_enabled ? TEXT_NORMAL : TEXT_DIM);
+        rb_right(PRICE_X, PRICE_W, volume_name[sound_volume], sound_enabled ? TEXT_NORMAL : TEXT_DIM);
+        break;
+    case ROW_ITEMS + OPT_RESET:
+        rb_cursor(OPT_RESET);
+        rb_text(1, "RESET GAME", TEXT_NORMAL);
+        break;
+    case ROW_OPT_INFO:
+        if (confirm) rb_text(1, "PRESS 1 AGAIN TO ERASE", TEXT_NORMAL);
+        break;
+    case ROW_OPT_INFO + 1u:
+        if (confirm) rb_text(1, "ALL PROGRESS", TEXT_NORMAL);
+        break;
+    default:
+        break;
+    }
+}
+
+/* RESET GAME: a new game from nothing; the options stay. */
+static void reset_game(void)
+{
+    savegame_reset();
+    panel_reset();                          /* a bulk buy may still be queued */
+    meta_init(&meta);
+    between = false;
+    mods_dirty = false;
+    meta_start_run(&meta, &run, &w);
+    sound_play(SFX_STAGE);
+    menu_close();                           /* saves the new game, redraws */
+}
+
 /* Debug: +100 to a fixed-point economy value (cash, diamonds or PP). */
 static void debug_add(BigNum *v)
 {
@@ -345,9 +391,9 @@ static void draw_menu_row(uint8_t y)
         row_title();
     } else if (y == ROW_HINT) {
         if (between) rb_text(0, "CLOSE MENU TO START RUN", TEXT_NORMAL);
-        else rb_text(0, "1:BUY  2:CLOSE  <>:PAGE", TEXT_DIM);
+        else rb_text(0, page >= PG_OPTIONS ? "1:OK   2:CLOSE  <>:PAGE" : "1:BUY  2:CLOSE  <>:PAGE", TEXT_DIM);
     } else if (y == ROW_BALANCE) {
-        static const char * const label[PAGES] = { "PP", "PP", "DIAMONDS", "" };
+        static const char * const label[PAGES] = { "PP", "PP", "DIAMONDS", "", "" };
         rb_text(1, label[page], TEXT_NORMAL);
         if (slot_ok & BIT(SLOT_BALANCE)) rb_right(VAL_X, VAL_W, slot_str[SLOT_BALANCE], TEXT_NORMAL);
     } else {
@@ -355,6 +401,7 @@ static void draw_menu_row(uint8_t y)
         case PG_PRESTIGE: row_prestige(y); break;
         case PG_UPGRADES: row_upgrades(y); break;
         case PG_DIAMONDS: row_diamonds(y); break;
+        case PG_OPTIONS:  row_options(y); break;
         default:          row_debug(y); break;
         }
     }
@@ -421,6 +468,7 @@ void menu_open_between(void) BB_BANKED
 /* Something was bought: prices, balance and affordability change. */
 static void bought(uint8_t item)
 {
+    sound_play(SFX_BUY);
     mods_dirty = true;
     slot_stale |= (uint8_t)(BIT(item) | BIT(SLOT_BALANCE));
     rows_dirty |= item_rows() | ((uint32_t)1u << ROW_BALANCE);
@@ -431,27 +479,57 @@ static void activate(void)
 {
     switch (page) {
     case PG_PRESTIGE:
-        if (between || !meta_can_prestige(&run)) return;
+        if (between || !meta_can_prestige(&run)) { sound_play(SFX_DENY); return; }
         if (!confirm) {
             confirm = true;
+            sound_play(SFX_MOVE);
             rows_dirty |= ((uint32_t)1u << 10) | ((uint32_t)1u << 11);
             return;
         }
         (void)meta_end_run(&meta, &run, &w);
+        sound_play(SFX_PRESTIGE);
         between = true;
         savegame_write(true);               /* PP banked: survives a power-off in the shop */
         enter_page(PG_UPGRADES);            /* straight to spending the PP */
         return;
     case PG_UPGRADES:
         if (meta_buy_upgrade(&meta, cursor)) bought(cursor);
+        else sound_play(SFX_DENY);
         return;
     case PG_DIAMONDS:
         if (type_unlocked(cursor) ? meta_buy_star(&meta, cursor) : meta_buy_unlock(&meta, cursor)) {
             bought(cursor);
             rows_dirty |= (uint32_t)0xFu << (ROW_ITEMS + BALL_TYPES);   /* description */
+        } else {
+            sound_play(SFX_DENY);
         }
         return;
+    case PG_OPTIONS:
+        if (cursor != OPT_RESET && confirm) {   /* never leave the warning armed */
+            confirm = false;
+            rows_dirty |= (uint32_t)3u << ROW_OPT_INFO;
+        }
+        if (cursor == OPT_SOUND) {
+            sound_enabled = !sound_enabled;
+            rows_dirty |= item_rows();          /* VOLUME greys out with it */
+        } else if (cursor == OPT_VOLUME) {
+            if (!sound_enabled) { sound_play(SFX_DENY); return; }
+            sound_set_volume((uint8_t)((sound_volume + 1u) % SOUND_LEVELS));
+        } else if (!confirm) {
+            confirm = true;
+            sound_play(SFX_MOVE);
+            rows_dirty |= (uint32_t)3u << ROW_OPT_INFO;
+            return;
+        } else {
+            reset_game();
+            return;
+        }
+        options_save();
+        sound_play(SFX_MOVE);                   /* at the new setting */
+        rows_dirty |= (uint32_t)1u << (ROW_ITEMS + cursor);
+        return;
     default:
+        sound_play(SFX_MOVE);
         if (cursor == DBG_AUTOBUY) autobuy = !autobuy;
         else if (cursor == DBG_PROFILER) {
             profiler = !profiler;
@@ -505,6 +583,8 @@ void menu_frame(uint16_t pressed) BB_BANKED
     uint8_t old = cursor;
 
     if (pressed & PORT_A_KEY_2) { menu_close(); return; }
+    if (pressed & (PORT_A_KEY_UP | PORT_A_KEY_DOWN | PORT_A_KEY_LEFT | PORT_A_KEY_RIGHT))
+        sound_play(SFX_MOVE);
     if (pressed & PORT_A_KEY_LEFT)  enter_page((uint8_t)((page + PAGES - 1u) % PAGES));
     if (pressed & PORT_A_KEY_RIGHT) enter_page((uint8_t)((page + 1u) % PAGES));
     if (pressed & PORT_A_KEY_UP)   cursor = (uint8_t)((cursor + page_items[page] - 1u) % page_items[page]);

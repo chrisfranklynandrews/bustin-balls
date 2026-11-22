@@ -3,6 +3,8 @@
 #include "tests.h"
 #include "world.h"
 #include "levels.h"
+#include "field_build.h"
+#include "economy.h"
 
 #define w (test_world[0])  /* too big for the Z80 stack */
 
