@@ -10,6 +10,7 @@
 #include "game.h"
 #include "gfx.h"
 #include "text.h"
+#include "savegame.h"
 
 #define MW 24u                  /* menu width: the playfield's columns */
 #define ROWS_PER_FRAME 3u
@@ -27,7 +28,9 @@
 #define STAR_LIMIT 255u
 
 enum { PG_PRESTIGE = 0, PG_UPGRADES, PG_DIAMONDS, PG_DEBUG, PAGES };
-enum { DBG_AUTOBUY = 0, DBG_PROFILER, DBG_BALLS, DBG_CASH, DBG_DIAMONDS, DBG_ITEMS };
+enum { DBG_AUTOBUY = 0, DBG_PROFILER, DBG_BALLS, DBG_CASH, DBG_DIAMONDS,
+       DBG_SAVE, DBG_CORRUPT, DBG_ERASE, DBG_ITEMS };
+static uint8_t dbg_done = 0xFFu;    /* save item last used, marked DONE */
 /* Debug page info rows, below the items. */
 #define ROW_DBG_INFO (ROW_ITEMS + DBG_ITEMS + 1u)
 
@@ -306,6 +309,18 @@ static void row_debug(uint8_t y)
         rb_cursor(DBG_DIAMONDS);
         rb_text(1, "+100 DIAMONDS", TEXT_NORMAL);
         break;
+    case ROW_ITEMS + DBG_SAVE:
+    case ROW_ITEMS + DBG_CORRUPT:
+    case ROW_ITEMS + DBG_ERASE: {
+        static const char * const name[3] = { "SAVE NOW", "CORRUPT NEWEST SAVE", "ERASE SAVES" };
+        uint8_t item = (uint8_t)(y - ROW_ITEMS);
+        rb_cursor(item);
+        rb_text(1, name[item - DBG_SAVE], TEXT_NORMAL);
+        /* after corrupt/erase saving stops (savegame.h): reset to test it */
+        if (item == dbg_done)
+            rb_right(PRICE_X, PRICE_W, item == DBG_SAVE ? "DONE" : "RESET", TEXT_NORMAL);
+        break;
+    }
     case ROW_DBG_INFO:
         rb_text(1, "REAL BALLS", TEXT_NORMAL);
         rb_u16_right(PRICE_X, PRICE_W, w.nballs, TEXT_NORMAL);
@@ -385,9 +400,18 @@ void menu_close(void) BB_BANKED
         meta_reapply(&meta, &run, &w);
     }
     mods_dirty = false;
+    savegame_write(false);
     panel_shop_dirty();
     panel_update(true);
     game_redraw_field();
+}
+
+void menu_open_between(void) BB_BANKED
+{
+    is_open = true;
+    between = true;
+    refresh = 0;
+    enter_page(PG_UPGRADES);
 }
 
 /* Something was bought: prices, balance and affordability change. */
@@ -396,6 +420,7 @@ static void bought(uint8_t item)
     mods_dirty = true;
     slot_stale |= (uint8_t)(BIT(item) | BIT(SLOT_BALANCE));
     rows_dirty |= item_rows() | ((uint32_t)1u << ROW_BALANCE);
+    savegame_write(between);            /* permanent progress: keep it at once */
 }
 
 static void activate(void)
@@ -410,6 +435,7 @@ static void activate(void)
         }
         (void)meta_end_run(&meta, &run, &w);
         between = true;
+        savegame_write(true);               /* PP banked: survives a power-off in the shop */
         enter_page(PG_UPGRADES);            /* straight to spending the PP */
         return;
     case PG_UPGRADES:
@@ -429,6 +455,12 @@ static void activate(void)
         } else if (cursor == DBG_DIAMONDS) {
             debug_add(&meta.diamonds);
             panel_shop_dirty();
+        } else if (cursor >= DBG_SAVE) {
+            if (cursor == DBG_SAVE) savegame_write(between);
+            else if (cursor == DBG_CORRUPT) savegame_corrupt_newest();
+            else savegame_erase();
+            if (dbg_done != 0xFFu) rows_dirty |= (uint32_t)1u << (ROW_ITEMS + dbg_done);
+            dbg_done = cursor;
         } else if (between) {
             /* no run to add to */
         } else if (cursor == DBG_CASH) {

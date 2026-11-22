@@ -220,6 +220,9 @@ ucsim ticks ≈ Z80 T-states. One NTSC frame is about **59,700 T** (3.58 MHz / 6
 | `world_step`, 12 real balls (Phase 7) | 34,700 | 58% |
 | `world_step`, 12 real + hidden hits to 255 owned (Phase 7) | 51,150 | 86% |
 | `world_seek` re-aim / with a new target | 9,435 / 10,563 | 16% / 18% |
+| `save_unpack`, late game (stage 150, 250 balls bought) | 1,160,538 | about 0.3 s |
+| `save_pack`, same game (into RAM; the SRAM copy adds ~16,000) | 211,592 | 355%: about 3.5 frames |
+| Starting a run at a stage-96 head start (`econ_new_run`) | 8,350,088 | **about 2.3 s: a visible freeze** |
 
 **Ball budget:** at about 2,500 T per ball, simulation alone fits about **20 balls per NTSC frame**, before rendering. Measured with and without bricks, the cost is almost the same: it's SDCC's code quality on the movement path itself, not the collisions. A hand-written Z80 `step_ball` is the obvious first optimisation (likely 3–5× faster). Updating balls in turns across frames (Phase 3) is the other lever.
 
@@ -253,9 +256,18 @@ SDCC 4.5.24 #16497 miscompiles `x <<= 8` on a `uint32_t` stored on the stack: it
 ## 6. Saving — Decided
 
 Battery-backed cartridge SRAM (supported by emulators as `.srm`/`.sav`). Persistent progress is a core requirement.
-- Autosave periodically, on prestige and after big purchases.
-- Checksum; keep two save slots and use the newest valid one.
-- Save data: run state, ball counts and upgrades, prestige state, unlocks, lifetime stats. Expected to be a few hundred bytes.
+
+**Built (Phase 8).** The format is in the core (`src/core/save.c`), so every platform writes the same bytes; the SMS side (`src/sms/savegame.c`) only copies slots in and out of SRAM.
+- **Two slots** of 768 bytes at the start of SRAM (about 640 used). Each holds magic, format version, a sequence number, the payload and a Fletcher-16 checksum with mod-256 sums (format version 2). Classic mod-255 Fletcher can't tell 0x00 from 0xFF, the usual way SRAM fails, and its compares cost about 400 T a byte on Z80; mod-256 catches every single-byte change at about 80 T a byte. A save always overwrites the older (or invalid) slot; loading takes the newest valid one (sequence numbers compared with wrap-around). A corrupted or half-written slot falls back to the other.
+- **Byte format:** every value written byte by byte, little-endian, so PC, Z80 and later the Amiga (big-endian) agree. A golden test pins the bytes (PC == Z80).
+- **Saved:** prestige state (PP, diamonds, upgrade levels, stars, unlocks, prestiges, best stage); the run (start stage, stage, cash, upgrade levels, balls bought, run diamonds, bricks destroyed); owned balls per type; whether the game was saved in the shop between runs.
+- **Also saved: the cached prices and stage HP/rewards.** Recomputing them steps through every purchase and stage: a late game (stage 150, 250 balls bought) took **33.9M T, over 9 s** on Z80. With the cache, loading takes **1.2M T, about 0.3 s** (`make z80-bench`). The cache is bit-identical to a recompute by design (§1 "Economy mechanics"), and a test checks a loaded game against a full recompute.
+- **Between-runs saves** load a cheap placeholder run from stage 1, not the real run at the head start: that would freeze the boot (about 2.3 s at stage 96, §4) for a run nobody plays. Closing the shop starts the real run.
+- **Not saved:** the current stage's bricks (a loaded game restarts the stage, so at most one stage's progress is lost) and what's cheap to recompute.
+- **Autosave:** at the first stage clear after 30 s of play (the new stage hides the save's hitch), or after 2 minutes anyway when stuck on one stage; when the Pause menu closes; after every purchase in the menu (permanent progress); straight after a prestige, flagged "between runs", so a power-off in the shop reopens the shop on the next boot. Decided (user): writing a save takes about 3.5 frames (§4), so the timed save waits for a moment that hides it. The 2-minute fallback waits for a frame with no sim tick and does hitch. The timer counts main-loop passes, so it stretches when frames overrun, and restarts while the menu is open (closing it saves). A power-off loses at most about 30 s plus a stage, or 2 minutes on one stage.
+- **Run-shop purchases aren't saved straight away** (my recommendation after a review, not yet confirmed by the user): they only turn cash into balls and upgrades within the run, so a power-off loses no more than the rest of the run's unsaved progress. Saving per purchase would hitch on every press of a held BUY.
+- **Version:** a different format version counts as invalid (a new game). Fine during development; a release would need migration or a version bump policy.
+- **Debug page:** SAVE NOW, CORRUPT NEWEST SAVE (damages the newest slot; the next boot falls back to the other) and ERASE SAVES. After corrupt or erase, saving stops until reset (the item shows RESET), or the next save would undo it.
 
 ---
 
@@ -283,7 +295,7 @@ Costs we accept:
 
 **Built (Phase 7 placeholder art):** the panel shows CASH, STAGE, PP, DIA, BALLS owned/cap, one row per type (ball icon, short name, count, `--` while locked) and RUN, with a debug AUTO/MAN plus real-ball count on the last row. Font and icons are drawn with palette 1. The ball icon is the sprite tile drawn as a background tile, since background tiles can use tiles 256+. The profiler band now shows only in the playfield, which uses palette 0.
 - **Controls — Decided (Phase 7, user).** Pause is a button on the console, not the pad, so the frequent purchases stay on the pad:
-  - **Run shop in the side panel** (`src/sms/panel.c`): Up/Down picks a ball type (corner marks on its icon), Left/Right picks BALL+ / BALL− / SPD / POW, Button 1 buys or sells (hold to repeat), Button 2 cycles the bulk amount once it's unlocked. The panel shows the level and the price, greyed out when unaffordable, the refund for BALL− with a leading `+` (`+7.20K`), or LOCKED / FULL / MAX / NONE. Selling is always one ball at a time, whatever the bulk amount, so MAX can't sell a whole type by accident. Bulk buys go one purchase per frame, so a MAX buy never stalls the game.
+  - **Run shop in the side panel** (`src/sms/panel.c`): Up/Down picks a ball type (corner marks on its icon), Left/Right picks BALL+ / SPD / POW / BALL− (BALL− last, so it is hard to land on by accident), Button 1 buys or sells (hold to repeat), Button 2 cycles the bulk amount once it's unlocked. The panel shows the level and the price, greyed out when unaffordable, the refund for BALL− with a leading `+` (`+7.20K`), or LOCKED / FULL / MAX / NONE. Selling is always one ball at a time, whatever the bulk amount, so MAX can't sell a whole type by accident. Bulk buys go one purchase per frame, so a MAX buy never stalls the game. Input: `main.c` reads the pad once per loop and finds presses against its own previous read; SMSlib's `SMS_getKeysPressed()` compares VBlank to VBlank, so it drops presses whenever a frame overruns.
   - **Pause menu** (`src/sms/menu.c`) over the playfield, with four pages chosen by Left/Right: PRESTIGE, UPGRADES (PP shop), DIAMONDS (unlocks and stars) and DEBUG (auto-buy, profiler, +10 free balls, cash ×10 (+100 so it works from zero), +100 diamonds). Up/Down picks an item, Button 1 buys, and prestiging needs a second press to confirm. Button 2 or Pause closes the menu.
   - **The game keeps running while the menu is open** (user decision: it's an idle game), with the balls hidden. The exception is between runs: after a prestige nothing runs until the menu closes and the next run starts.
   - The menu draws 3 rows per frame and formats at most one big number per frame, so opening it never stalls the game.

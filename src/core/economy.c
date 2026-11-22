@@ -130,7 +130,6 @@ static void calc_stage(Run *r)
         grown(&r->hp[s], hp0[s], HP_GROWTH, (uint16_t)(r->stage - 1u));
         grown(&r->reward[s], reward0[s], REWARD_GROWTH, (uint16_t)(r->stage - 1u));
     }
-    calc_paid(r);
 }
 
 /* Ball prices of type t from scratch: price, last_paid and checkpoints. */
@@ -149,18 +148,27 @@ static void calc_ball_price(Run *r, uint8_t t)
     }
 }
 
+void econ_refresh_light(Run *r, World *w) BB_BANKED
+{
+    uint8_t t;
+
+    for (t = 0; t < BALL_TYPES; t++) calc_power(r, t);
+    calc_paid(r);
+    push_all(r, w);
+}
+
 void econ_refresh(Run *r, World *w) BB_BANKED
 {
     uint8_t t, k;
 
+    /* the slow, cached part (saved as is, save.h), then the cheap part */
     for (t = 0; t < BALL_TYPES; t++) {
         calc_ball_price(r, t);
         for (k = 0; k < UPG_KINDS; k++)
             grown(&r->upg_price[t][k], upg_price0[k][t], upg_growth[k], r->level[t][k]);
-        calc_power(r, t);
     }
     calc_stage(r);
-    push_all(r, w);
+    econ_refresh_light(r, w);
 }
 
 void econ_new_run(Run *r, World *w, const RunMods *mods) BB_BANKED
