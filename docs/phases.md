@@ -103,13 +103,18 @@ Not needed: the SMS build runs fast enough in Emulicious to play and judge the g
 **Exit:** a playable SMS build with the full run loop. ✅ Played by the user in Emulicious with no cheats: fresh start, run shop (including BALL−), the wall, prestige and shopping between runs, diamond unlocks, a longer second run. The known gap is now closed: Seeking balls steer for a target brick and get about 2.4× Basic's hits per ball (design.md §2 "Seeking rule").
 
 ## Phase 8 — Saving
-- SRAM via devkitSMS mapper, two save slots + checksums, autosave triggers.
+- ✅ Core save format (`src/core/save.c`): two slots, sequence numbers, Fletcher-16 checksum, little-endian bytes, cached prices so loading is fast (design.md §6). Tests on PC and Z80: round trip, loaded cache == full recompute, slot choice, corruption fallback, wrap-around, version, between-runs saves, golden bytes.
+- ✅ SMS: SRAM slots (`src/sms/savegame.c`, bank 2), load at boot, autosave at a stage clear after 30 s (2 min fallback) / on menu close / after menu purchases / after a prestige; DEBUG page SAVE NOW, CORRUPT SAVE, ERASE SAVES.
+- ✅ Playtest fixes: run-shop actions reordered to BALL+ / SPD / POW / BALL− (selling is least wanted and was too easy to hit); missed button presses when a frame overran (late game, menu) — `main.c` now detects key edges against its own last read instead of SMSlib's per-VBlank copy.
+- ✅ Review fixes: debug corrupt/erase no longer undone by the next save; between-runs boot no longer builds the head-start run; checksum is mod-256 Fletcher (0x00/0xFF flips caught, 5× faster; format version 2); save_pack 709k → 212k T; timed autosave on a frame with no sim tick.
+- ✅ A save takes about 3.5 frames, so the timed autosave waits for a stage clear after 30 s (fallback 2 minutes) to hide the hitch (design.md §6).
+- Found while measuring: starting a run at a big head start freezes the game for about 2.3 s (stage 96), because stage HP and rewards are stepped from stage 1 (design.md §4). Not a saving issue; to fix separately.
 
-**Exit:** turn the emulator off and on and carry on; a deliberately corrupted save recovers from the other slot.
+**Exit:** turn the emulator off and on and carry on; a deliberately corrupted save recovers from the other slot. ✅ Played by the user in Emulicious: autosave and save on pause, power cycle, corruption recovery, erase, prestige then quit reopens the shop.
 
 ## Phase 9 — Content & juice
 - Level formats + simple editor in `tools/`; abstract and silhouette levels.
-- PSG sound effects (and maybe music) via PSGlib.
+- PSG sound effects (and maybe music) via PSGlib. Run the PSG update from the VBlank interrupt, not the main loop: a save blocks the main loop for about 4 frames (design.md §6), which would be a gap in the music.
 - Effects for breaking bricks and prestiging.
 
 ## Phase 10 — Polish & release

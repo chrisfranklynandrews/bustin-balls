@@ -7,6 +7,7 @@ void test_bignum(void);
 void test_sim(void);
 void test_economy(void);
 void test_prestige(void);
+void test_save(void);
 
 #ifdef BB_PC_TESTS
 void test_bignum_fuzz_pc(void);
