@@ -7,6 +7,10 @@
 #include "testfw.h"
 #include "tests.h"
 
+World test_world[2];
+Run   test_run[3];
+Meta  test_meta[2];
+
 int main(void)
 {
     /* group names are printed so a slow or stuck Z80 run shows where it is */

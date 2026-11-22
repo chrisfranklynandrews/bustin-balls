@@ -13,11 +13,11 @@
 
 /* Payload size, for the room check below. */
 #define BN_BYTES 6u
-#define META_BYTES (2u * BN_BYTES + PU_COUNT + BALL_TYPES + 1u + 2u + 2u)
+#define META_BYTES (2u * BN_BYTES + PU_COUNT + BALL_TYPES + 1u + 2u + 2u                     + BN_BYTES * (PU_COUNT + 2u * BALL_TYPES + 2u))
 #define RUN_BYTES  (1u + 2u + 2u + BN_BYTES + BALL_TYPES * UPG_KINDS + BALL_TYPES * 2u + 4u + 4u \
                     + BALL_TYPES * 2u)
 /* Cached values that are slow to recompute (see save.h). */
-#define CACHE_BYTES (BN_BYTES * (2u * BRICK_SIZES + BALL_TYPES * (2u + PRICE_CKPTS + UPG_KINDS)))
+#define CACHE_BYTES (BN_BYTES * (2u * BRICK_SIZES + 1u + BALL_TYPES * (2u + PRICE_CKPTS + UPG_KINDS)))
 _Static_assert(HEADER + META_BYTES + RUN_BYTES + CACHE_BYTES <= SUM_AT, "save slot too small");
 
 /* ---- byte writer / reader (little-endian) ---- */
@@ -58,6 +58,7 @@ static void put_cache(const Run *r)
     uint8_t i, k;
 
     for (i = 0; i < BRICK_SIZES; i++) { put_bn(&r->hp[i]); put_bn(&r->reward[i]); }
+    put_bn(&r->pp_gain);
     for (i = 0; i < BALL_TYPES; i++) {
         put_bn(&r->ball_price[i]);
         put_bn(&r->last_paid[i]);
@@ -71,6 +72,7 @@ static void get_cache(Run *r)
     uint8_t i, k;
 
     for (i = 0; i < BRICK_SIZES; i++) { get_bn(&r->hp[i]); get_bn(&r->reward[i]); }
+    get_bn(&r->pp_gain);
     for (i = 0; i < BALL_TYPES; i++) {
         get_bn(&r->ball_price[i]);
         get_bn(&r->last_paid[i]);
@@ -100,6 +102,10 @@ void save_pack(uint8_t *buf, uint16_t seq, const Meta *m, const Run *r, const Wo
     put8(m->unlocked);
     put16(m->prestiges);
     put16(m->best_stage);
+    for (i = 0; i < PU_COUNT; i++) put_bn(&m->up_price[i]);
+    for (i = 0; i < BALL_TYPES; i++) { put_bn(&m->star_price[i]); put_bn(&m->star_mult[i]); }
+    put_bn(&m->dmg_mult);
+    put_bn(&m->cash_mult);
 
     put8(flags);
     put16(r->mods.start_stage);
@@ -159,6 +165,10 @@ uint8_t save_unpack(const uint8_t *buf, Meta *m, Run *r, World *w) BB_BANKED
     m->unlocked = (uint8_t)(get8() | (1u << BALL_BASIC));
     m->prestiges = get16();
     m->best_stage = get16();
+    for (i = 0; i < PU_COUNT; i++) get_bn(&m->up_price[i]);
+    for (i = 0; i < BALL_TYPES; i++) { get_bn(&m->star_price[i]); get_bn(&m->star_mult[i]); }
+    get_bn(&m->dmg_mult);
+    get_bn(&m->cash_mult);
 
     flags = get8();
     if (flags & SAVE_BETWEEN_RUNS) {

@@ -11,8 +11,9 @@
  *
  * Saved: the prestige state (Meta), the run's persistent state (cash, stage,
  * upgrade levels, balls bought, run diamonds and bricks) and owned balls per
- * type, plus the cached prices and stage HP/rewards: recomputing those steps
- * through every purchase and stage (about 34M T, over 9 s, for a late game on
+ * type, plus the cached prices, stage values (HP, rewards, PP gain) and
+ * prestige modifiers: recomputing those steps through every purchase, level
+ * and stage (about 34M T, over 9 s, for a late game on
  * Z80), so they're saved as they are - bit-identical to a recompute by design
  * (economy.h), and the tests check that. Not saved: the bricks of the current
  * stage (a loaded game restarts the stage) and what's cheap to recompute
@@ -26,8 +27,8 @@
 #include "prestige.h"
 #include "world.h"
 
-#define SAVE_VERSION   2u      /* 2: mod-256 Fletcher */
-#define SAVE_SLOT_SIZE 768u      /* about 640 used; room to grow (checked at compile time) */
+#define SAVE_VERSION   3u      /* 2: mod-256 Fletcher; 3: prestige caches, PP gain */
+#define SAVE_SLOT_SIZE 768u      /* about 730 used (checked at compile time) */
 #define SAVE_SLOTS     2u
 
 /* SaveState.flags */

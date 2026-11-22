@@ -28,7 +28,7 @@
 #define STAR_LIMIT 255u
 
 enum { PG_PRESTIGE = 0, PG_UPGRADES, PG_DIAMONDS, PG_DEBUG, PAGES };
-enum { DBG_AUTOBUY = 0, DBG_PROFILER, DBG_BALLS, DBG_CASH, DBG_DIAMONDS,
+enum { DBG_AUTOBUY = 0, DBG_PROFILER, DBG_BALLS, DBG_CASH, DBG_DIAMONDS, DBG_PP,
        DBG_SAVE, DBG_CORRUPT, DBG_ERASE, DBG_ITEMS };
 static uint8_t dbg_done = 0xFFu;    /* save item last used, marked DONE */
 /* Debug page info rows, below the items. */
@@ -77,7 +77,7 @@ static bool slot_value(uint8_t s, BigNum *out)
     switch (page) {
     case PG_PRESTIGE:
         if (s != 0u || between) return false;
-        prestige_points(run.stage, out);
+        *out = run.pp_gain;
         return true;
     case PG_UPGRADES:
         if (s >= PU_COUNT || meta_upgrade_maxed(&meta, s)) return false;
@@ -275,7 +275,7 @@ static void row_diamonds(uint8_t y)
     }
 }
 
-/* Debug: +100 to a fixed-point economy value (cash or diamonds). */
+/* Debug: +100 to a fixed-point economy value (cash, diamonds or PP). */
 static void debug_add(BigNum *v)
 {
     BigNum hundred;
@@ -308,6 +308,10 @@ static void row_debug(uint8_t y)
     case ROW_ITEMS + DBG_DIAMONDS:
         rb_cursor(DBG_DIAMONDS);
         rb_text(1, "+100 DIAMONDS", TEXT_NORMAL);
+        break;
+    case ROW_ITEMS + DBG_PP:
+        rb_cursor(DBG_PP);
+        rb_text(1, "+100 PP", TEXT_NORMAL);
         break;
     case ROW_ITEMS + DBG_SAVE:
     case ROW_ITEMS + DBG_CORRUPT:
@@ -455,6 +459,8 @@ static void activate(void)
         } else if (cursor == DBG_DIAMONDS) {
             debug_add(&meta.diamonds);
             panel_shop_dirty();
+        } else if (cursor == DBG_PP) {
+            debug_add(&meta.pp);
         } else if (cursor >= DBG_SAVE) {
             if (cursor == DBG_SAVE) savegame_write(between);
             else if (cursor == DBG_CORRUPT) savegame_corrupt_newest();
@@ -483,7 +489,7 @@ static void refresh_live(void)
 {
     if (page == PG_PRESTIGE && !between) {
         rows_dirty |= (uint32_t)0x2F0u;             /* rows 4-7 and 9 */
-        if (run.stage != shown_stage) {             /* PP gain is slow to compute */
+        if (run.stage != shown_stage) {             /* reformat only when it changes */
             shown_stage = run.stage;
             slot_stale |= BIT(0);
         }

@@ -4,7 +4,7 @@
 #include "world.h"
 #include "levels.h"
 
-static World w; /* too big for the Z80 stack */
+#define w (test_world[0])  /* too big for the Z80 stack */
 
 static void test_field_layout(void)
 {

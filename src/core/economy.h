@@ -54,6 +54,9 @@ void econ_mods_default(RunMods *m) BB_BANKED;
 #define PRICE_CKPT_SHIFT 4u
 #define PRICE_CKPTS      ((OWNED_MAX >> PRICE_CKPT_SHIFT) + 1u)
 
+/* Prestiging is possible from this stage (prestige.h). */
+#define PRESTIGE_MIN_STAGE 25u
+
 typedef struct {
     RunMods  mods;
     BigNum   cash;
@@ -70,6 +73,7 @@ typedef struct {
     BigNum   hp[BRICK_SIZES];                    /* full HP of a brick this stage */
     BigNum   reward[BRICK_SIZES];                /* base cash per brick this stage */
     BigNum   reward_paid[BRICK_SIZES];           /* reward * cash_mult (what's paid) */
+    BigNum   pp_gain;                            /* PP for prestiging at this stage */
 
     uint32_t diamonds;                           /* collected this run (spent in Phase 5) */
     uint32_t bricks_destroyed;
@@ -112,6 +116,14 @@ uint8_t econ_buy_upgrade_n(Run *r, World *w, uint8_t type, uint8_t kind, uint8_t
 void econ_fixed(BigNum *out, uint32_t whole) BB_BANKED;
 /* out = p0 * g^n (g in Q4.12), truncated at each step */
 void econ_grown(BigNum *out, uint16_t p0, uint16_t g, uint16_t n) BB_BANKED;
+/*
+ * Stage values for a stage, stepped from stage 1: brick HP and rewards per
+ * size, and the PP for prestiging there (1.1^(stage - 25), 0 below
+ * PRESTIGE_MIN_STAGE). The definition the ROM table (stage_table.c) is
+ * generated from and checked against, and Run caches. Slow (about 14,600 T
+ * per step and value); the game uses the table and steps the cache.
+ */
+void econ_stage_slow(uint16_t stage, BigNum *hp, BigNum *reward, BigNum *pp) BB_BANKED;
 /* r = a * b for two fixed-point values */
 void econ_mul_fixed(BigNum *r, const BigNum *a, const BigNum *b) BB_BANKED;
 

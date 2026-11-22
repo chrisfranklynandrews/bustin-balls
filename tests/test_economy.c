@@ -2,9 +2,12 @@
 #include "testfw.h"
 #include "tests.h"
 #include "autoplay.h"
+#include "prestige.h"
+#include "stage_table.h"
 
-static World w;
-static Run r, r2;
+#define w  (test_world[0])
+#define r  (test_run[0])
+#define r2 (test_run[1])
 
 static void check_cash(const char *want, uint16_t line)
 {
@@ -199,8 +202,70 @@ static void test_economy_crosscheck(void)
     CHECK_EQ16(world_checksum(&w), 0xB16F);
 }
 
+/* The ROM stage table == stepping stage by stage from stage 1 (else: make
+   stage-table), and a run past the table's end steps on from its last entry. */
+static void test_stage_table(void)
+{
+    BigNum hp[BRICK_SIZES], reward[BRICK_SIZES], pp;
+    RunMods mods;
+    uint8_t s, k;
+    bool same = true;
+
+    world_init(&w, 1u);
+    econ_new_run(&r, &w, NULL);                   /* stage 1 */
+    for (k = 0; k < STAGE_CKPTS; k++) {
+        while (r.stage < 1u + (uint16_t)k * STAGE_CKPT_STEP) econ_next_stage(&r, &w);
+        stage_table_get(k, hp, reward, &pp);
+        same = same && same_bn(&pp, &r.pp_gain);
+        for (s = 0; s < BRICK_SIZES; s++)
+            same = same && same_bn(&hp[s], &r.hp[s]) && same_bn(&reward[s], &r.reward[s]);
+    }
+    CHECK(same);
+
+    /* a head start 9 stages past the table's end */
+    econ_mods_default(&mods);
+    mods.start_stage = (uint16_t)(1u + (STAGE_CKPTS - 1u) * STAGE_CKPT_STEP + 9u);
+    econ_new_run(&r, &w, &mods);
+    econ_stage_slow(mods.start_stage, hp, reward, &pp);
+    same = same && same_bn(&pp, &r.pp_gain);
+    for (s = 0; s < BRICK_SIZES; s++)
+        same = same && same_bn(&hp[s], &r.hp[s]) && same_bn(&reward[s], &r.reward[s]);
+    CHECK(same);
+}
+
+/* meta_reapply's light refresh == a r2 recompute with the new modifiers. */
+static void test_reapply(void)
+{
+    uint16_t tick;
+    uint8_t s;
+    bool same = true;
+
+    world_init(&w, 4u);
+    meta_init(&test_meta[0]);
+    meta_start_run(&test_meta[0], &r, &w);
+    for (tick = 1; tick <= 800u; tick++) {
+        world_step(&w);
+        if (tick % 10u == 0u) econ_collect(&r, &w);
+        if (w.field.alive == 0u) econ_next_stage(&r, &w);
+        if (tick % SIM_HZ == 0u) (void)autoplay_step(&r, &w, 32u);
+    }
+    test_meta[0].level[PU_DAMAGE] = 4u;
+    test_meta[0].level[PU_CASH] = 2u;
+    test_meta[0].stars[BALL_BASIC] = 3u;
+    meta_refresh(&test_meta[0]);
+    meta_reapply(&test_meta[0], &r, &w);
+    r2 = r;
+    econ_refresh(&r2, &w);
+    CHECK_EQ16(econ_checksum(&r), econ_checksum(&r2));     /* includes power */
+    for (s = 0; s < BRICK_SIZES; s++)
+        same = same && same_bn(&r.reward_paid[s], &r2.reward_paid[s]) && same_bn(&r.hp[s], &r2.hp[s]);
+    CHECK(same);
+}
+
 void test_economy(void)
 {
+    test_stage_table();
+    test_reapply();
     test_new_run();
     test_collect_and_buy();
     test_stage_and_speed();

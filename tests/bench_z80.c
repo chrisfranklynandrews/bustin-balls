@@ -15,7 +15,7 @@
 __sfr __at 0xff sif;
 
 static World world;
-#if OP == 20 || OP == 21 || OP == 22
+#if OP >= 20 && OP <= 25
 static Run brun;
 static Meta bmeta;
 static uint8_t bslot[SAVE_SLOT_SIZE];
@@ -60,7 +60,7 @@ int main(void)
     world.balls[0].tgt = BRICK_NONE;
     world_seek(&world, &world.balls[0]);              /* pick a target */
 #endif
-#if OP == 20 || OP == 22
+#if OP == 20 || OP == 22 || OP == 25
     /* a late-game save: 250 balls bought, upgrade levels in the 30s-60s */
     world_init(&world, 5u);
     meta_init(&bmeta);
@@ -75,6 +75,13 @@ int main(void)
     }
     econ_refresh(&brun, &world);         /* real cached values for that state */
     save_pack(bslot, 1u, &bmeta, &brun, &world, 0u);
+#endif
+#if OP == 23
+    meta_init(&bmeta);
+    bmeta.level[PU_DAMAGE] = 100u;
+    bmeta.level[PU_CASH] = 100u;
+    for (i = 0; i < BALL_TYPES; i++) bmeta.stars[i] = 50u;
+    meta_refresh(&bmeta);
 #endif
 #if OP == 17
     /* full real pool plus hidden balls up to 255 owned (the SMS worst case) */
@@ -141,6 +148,18 @@ int main(void)
 #elif OP == 22
         /* writing that save into RAM (before the copy to SRAM) */
         save_pack(bslot, 2u, &bmeta, &brun, &world, 0u);
+#elif OP == 23
+        /* prestige modifiers with damage/cash level 100 and 50 stars per type */
+        {
+            RunMods mods;
+            meta_mods(&bmeta, &mods);
+        }
+#elif OP == 24
+        /* slow reference PP at stage 300 (tests and PC bot only; the game caches it) */
+        prestige_points(300u, &r);
+#elif OP == 25
+        /* closing the menu after a prestige purchase, late game */
+        meta_reapply(&bmeta, &brun, &world);
 #elif OP == 19
         /* Seeking re-aim that first picks a new target */
         world.balls[0].tgt = BRICK_NONE;
