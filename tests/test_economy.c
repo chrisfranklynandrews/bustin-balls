@@ -4,6 +4,10 @@
 #include "autoplay.h"
 #include "prestige.h"
 #include "stage_table.h"
+#include "levels.h"
+#include "level_data.h"
+#include "level_balance.h"
+#include <string.h>
 
 #define w  (test_world[0])
 #define r  (test_run[0])
@@ -170,6 +174,79 @@ static void test_sell(void)
     CHECK_EQ16(econ_checksum(&r), 0x8F1B);             /* golden: PC == Z80 */
 }
 
+/* This stage's HP and pay as the layout's scales make them (level_balance.h). */
+static bool level_scaled(const Run *a)
+{
+    uint16_t hp, pay;
+    uint8_t s;
+    BigNum v;
+    bool ok = true;
+
+    level_stage_balance(a->stage, &hp, &pay);
+    for (s = 0; s < BRICK_SIZES; s++) {
+        bn_mul_q12(&v, &a->hp[s], hp);
+        ok = ok && same_bn(&v, &a->hp_level[s]);
+        econ_mul_fixed(&v, &a->reward[s], &a->mods.cash_mult);
+        bn_mul_q12(&v, &v, pay);
+        ok = ok && same_bn(&v, &a->reward_paid[s]);
+    }
+    return ok && a->pay_scale == pay;
+}
+
+/* Per-level HP and pay scales: x1 for stage 1 and the procedural layout,
+   applied on every stage change, rebuilt by econ_refresh_light (what a
+   loaded save runs), and a bot-played golden through scaled stages. */
+static void test_level_scales(void)
+{
+    RunMods mods;
+    uint16_t stage, hp, pay, tick;
+    uint8_t n = (uint8_t)(level_data_count() + LEVEL_PROCEDURAL);
+    bool ok = true, scaled = false, procedural = false;
+
+    level_stage_balance(1u, &hp, &pay);
+    CHECK(hp == LEVEL_SCALE_ONE && pay == LEVEL_SCALE_ONE);
+    for (stage = 2; stage < 2u + n; stage++)
+        if (level_for_stage(stage) == level_data_count()) {
+            level_stage_balance(stage, &hp, &pay);
+            procedural = hp == LEVEL_SCALE_ONE && pay == LEVEL_SCALE_ONE;
+        }
+    CHECK(procedural);
+
+    world_init(&w, 3u);
+    econ_new_run(&r, &w, NULL);
+    for (stage = 1; stage < 2u + n; stage++) {
+        level_stage_balance(r.stage, &hp, &pay);
+        if (hp != LEVEL_SCALE_ONE || pay != LEVEL_SCALE_ONE) scaled = true;
+        ok = ok && level_scaled(&r);
+        r2 = r;
+        memset(r2.hp_level, 0, sizeof r2.hp_level);
+        memset(r2.reward_paid, 0, sizeof r2.reward_paid);
+        r2.pay_scale = 0;
+        econ_refresh_light(&r2, &w);
+        ok = ok && level_scaled(&r2);
+        econ_next_stage(&r, &w);
+    }
+    CHECK(ok);
+    CHECK(scaled);
+
+    /* golden: the bot plays from stage 2 with 12 balls */
+    world_init(&w, 1u);
+    econ_mods_default(&mods);
+    mods.start_stage = 2;
+    mods.start_balls = 12;
+    econ_new_run(&r, &w, &mods);
+    for (tick = 1; tick <= 3000u; tick++) {
+        world_step(&w);
+        if (tick % 10u == 0u) econ_collect(&r, &w);
+        if (w.field.alive == 0u) econ_next_stage(&r, &w);
+        if (tick % SIM_HZ == 0u) (void)autoplay_step(&r, &w, 32u);
+    }
+    CHECK(r.stage > 3u);
+    CHECK(level_scaled(&r));
+    CHECK_EQ16(econ_checksum(&r), 0x5FDE);              /* golden: PC == Z80 */
+    CHECK_EQ16(world_checksum(&w), 0x2F37);
+}
+
 /* Bot-played run, then: cached prices == recomputed from scratch, and a
    golden checksum that the Z80 must reproduce. */
 static void test_economy_crosscheck(void)
@@ -271,4 +348,5 @@ void test_economy(void)
     test_stage_and_speed();
     test_sell();
     test_economy_crosscheck();
+    test_level_scales();
 }

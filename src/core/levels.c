@@ -1,6 +1,7 @@
 #include "levels.h"
 #include "field_build.h"
 #include "level_data.h"
+#include "level_balance.h"
 #include "rng.h"
 
 void level_load_test(Field *f, uint8_t variant) BB_BANKED
@@ -116,4 +117,10 @@ void level_load_stage(Field *f, uint16_t stage) BB_BANKED
     if (lv == LEVEL_FIRST) level_first(f);
     else if (lv < count) level_data_build(f, lv);
     else level_load_test(f, (uint8_t)stage);       /* the procedural layout */
+}
+
+void level_stage_balance(uint16_t stage, uint16_t *hp, uint16_t *pay) BB_BANKED
+{
+    /* LEVEL_FIRST and the procedural index are past the table: x1 */
+    level_balance(level_for_stage(stage), hp, pay);
 }

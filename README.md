@@ -52,7 +52,7 @@ Current ROM controls:
 
 ```
 src/core/   shared game logic, portable C (PC, Z80, later 68k)
-src/pc/     PC front-ends (headless simulator)
+src/pc/     PC tools: headless simulator, balancing bot, level balance (writes src/core/level_balance.c)
 src/sms/    Master System front-end
 tests/      core tests; support_pc.c / support_z80.c adapt them to each platform
 docs/       design notes and roadmap

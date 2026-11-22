@@ -79,8 +79,12 @@ typedef struct {
     BigNum   power[BALL_TYPES];                  /* damage per hit */
     BigNum   hp[BRICK_SIZES];                    /* full HP of a brick this stage */
     BigNum   reward[BRICK_SIZES];                /* base cash per brick this stage */
-    BigNum   reward_paid[BRICK_SIZES];           /* reward * cash_mult (what's paid) */
+    BigNum   reward_paid[BRICK_SIZES];           /* reward * cash_mult * pay_scale (what's paid) */
     BigNum   pp_gain;                            /* PP for prestiging at this stage */
+    /* This stage's layout (level_stage_balance): brick HP after its HP scale
+       (what damage is measured against) and its pay scale. Not saved. */
+    BigNum   hp_level[BRICK_SIZES];
+    uint16_t pay_scale;
 
     uint32_t diamonds;                           /* collected this run (spent in Phase 5) */
     uint32_t bricks_destroyed;

@@ -106,7 +106,20 @@ static void calc_power(Run *r, uint8_t t)
 static void calc_paid(Run *r)
 {
     uint8_t s;
-    for (s = 0; s < BRICK_SIZES; s++) econ_mul_fixed(&r->reward_paid[s], &r->reward[s], &r->mods.cash_mult);
+    for (s = 0; s < BRICK_SIZES; s++) {
+        econ_mul_fixed(&r->reward_paid[s], &r->reward[s], &r->mods.cash_mult);
+        bn_mul_q12(&r->reward_paid[s], &r->reward_paid[s], r->pay_scale);
+    }
+}
+
+/* The stage layout's HP and pay scales (design.md section 3 "Levels"). */
+static void calc_level(Run *r)
+{
+    uint16_t hp_scale;
+    uint8_t s;
+
+    level_stage_balance(r->stage, &hp_scale, &r->pay_scale);
+    for (s = 0; s < BRICK_SIZES; s++) bn_mul_q12(&r->hp_level[s], &r->hp[s], hp_scale);
 }
 
 /* See economy.h. */
@@ -129,7 +142,7 @@ static void push_type(const Run *r, World *w, uint8_t t)
 
     world_set_speed(w, t, econ_speed_for(t, r->level[t][UPG_SPEED]));
     for (s = 0; s < BRICK_SIZES; s++)
-        world_set_damage(w, t, s, hp_units_per_hit(&r->power[t], &r->hp[s]));
+        world_set_damage(w, t, s, hp_units_per_hit(&r->power[t], &r->hp_level[s]));
 }
 
 static void push_all(const Run *r, World *w)
@@ -198,6 +211,7 @@ void econ_refresh_light(Run *r, World *w) BB_BANKED
 {
     uint8_t t;
 
+    calc_level(r);
     for (t = 0; t < BALL_TYPES; t++) calc_power(r, t);
     calc_paid(r);
     push_all(r, w);
@@ -276,6 +290,7 @@ void econ_next_stage(Run *r, World *w) BB_BANKED
     level_load_stage(&w->field, r->stage);
     world_new_stage(w);
     stage_step(r->hp, r->reward, &r->pp_gain, r->stage);
+    calc_level(r);
     calc_paid(r);
     push_all(r, w);
 }

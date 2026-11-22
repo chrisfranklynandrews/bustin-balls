@@ -28,5 +28,8 @@ uint8_t level_for_stage(uint16_t stage) BB_BANKED;
 /* The same choice for a pool of n layouts (n >= 1): tests pin the shuffle
    with fixed n, so adding levels doesn't change their goldens. */
 uint8_t level_pick(uint16_t stage, uint8_t n) BB_BANKED;
+/* HP and pay scales (Q4.12, level_balance.h) for a stage's layout: the
+   hand-made level's, x1 for stage 1 and the procedural layout. */
+void level_stage_balance(uint16_t stage, uint16_t *hp, uint16_t *pay) BB_BANKED;
 
 #endif
