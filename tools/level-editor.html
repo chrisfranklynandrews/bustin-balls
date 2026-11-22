@@ -1,0 +1,947 @@
+<!doctype html>
+<!--
+  level-editor.html - visual editor for the levels/ .txt files (design.md
+  section 3 "Levels"). Open it straight from disk in Chrome or Edge; no server
+  or install needed. "Open folder" on levels/ lists, opens and saves the files
+  in place (File System Access API); other browsers fall back to file upload
+  and download. The text format and its rules are the ones tools/levelc.c
+  checks; keep the two in step (grid size, free rows, letters).
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Level Editor</title>
+<style>
+  :root {
+    --bg: #131418; --panel: #1d1f25; --panel2: #262931; --line: #353945;
+    --text: #e4e6ea; --dim: #959baa; --accent: #4fa3ff; --good: #55dd77;
+    --warn: #ffb020; --bad: #ff5a5a;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 13px/1.4 system-ui, "Segoe UI", sans-serif;
+    display: flex; overflow: hidden;
+  }
+  aside, main { height: 100vh; overflow-y: auto; }
+  aside { background: var(--panel); border-right: 1px solid var(--line); width: 220px; flex: none; padding: 10px; }
+  aside.right { border-right: 0; border-left: 1px solid var(--line); width: 270px; }
+  main { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 10px; gap: 8px; min-width: 0; }
+  h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 14px 0 6px; }
+  h2:first-child { margin-top: 0; }
+  button, select, input[type=text], textarea {
+    font: inherit; color: var(--text); background: var(--panel2);
+    border: 1px solid var(--line); border-radius: 5px;
+  }
+  button { padding: 4px 8px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.on { background: #1f3a5c; border-color: var(--accent); }
+  button:disabled { opacity: .4; cursor: default; }
+  input[type=text] { width: 100%; padding: 4px 6px; }
+  textarea { width: 100%; padding: 4px 6px; resize: vertical; }
+  .row { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; margin-bottom: 4px; }
+  .tools { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+  .tools button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 5px 2px; }
+  .tools canvas { image-rendering: pixelated; }
+  .key { color: var(--dim); font-size: 11px; }
+  label { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
+  .topbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; width: 100%; }
+  .topbar .title { font-weight: 600; margin-right: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #status { min-height: 1.4em; width: 100%; color: var(--dim); }
+  #status.bad { color: var(--bad); } #status.good { color: var(--good); } #status.warn { color: var(--warn); }
+  #board { display: block; cursor: crosshair; touch-action: none; border: 1px solid var(--line); }
+  .files { list-style: none; margin: 0; padding: 0; }
+  .files li { padding: 4px 6px; border-radius: 4px; cursor: pointer; display: flex; justify-content: space-between; gap: 6px; }
+  .files li:hover { background: var(--panel2); }
+  .files li.cur { background: #1f3a5c; }
+  .files li .n { color: var(--dim); font-size: 11px; white-space: nowrap; }
+  .files li.err .n { color: var(--bad); }
+  .stats { display: grid; grid-template-columns: 1fr auto; gap: 1px 10px; }
+  .stats .v { text-align: right; font-variant-numeric: tabular-nums; }
+  .stats .total { font-weight: 600; }
+  .hint { color: var(--dim); font-size: 12px; }
+  .hint b { color: var(--text); font-weight: 500; }
+  input[type=range] { flex: 1; }
+  #text { font: 12px/1.15 Consolas, monospace; height: 200px; white-space: pre; }
+</style>
+</head>
+<body>
+
+<aside>
+  <h2>Levels folder</h2>
+  <div class="row">
+    <button id="btnFolder" title="Pick the project's levels/ folder">Open folder</button>
+    <button id="btnRefresh" title="Re-read the folder" disabled>Refresh</button>
+  </div>
+  <div class="hint" id="folderHint">Pick <b>levels/</b> to list, open and save its files in place.</div>
+  <ul class="files" id="files"></ul>
+</aside>
+
+<main>
+  <div class="topbar">
+    <span class="title" id="title">Untitled</span>
+    <button id="btnNew" title="Ctrl+N">New</button>
+    <button id="btnOpen" title="Ctrl+O">Open…</button>
+    <button id="btnSave" title="Ctrl+S">Save</button>
+    <button id="btnSaveAs" title="Ctrl+Shift+S">Save as…</button>
+  </div>
+  <canvas id="board"></canvas>
+  <div id="status"></div>
+</main>
+
+<aside class="right">
+  <h2>Level</h2>
+  <label style="display:block">Name <input type="text" id="name" maxlength="60" placeholder="Shown in level_data.c"></label>
+  <label style="display:block">Notes <textarea id="notes" rows="2" placeholder="Written as # comment lines"></textarea></label>
+
+  <h2>Brick</h2>
+  <div class="tools" id="tools"></div>
+  <label><input type="checkbox" id="cash"> Cash brick <span class="key">C</span></label>
+
+  <h2>Drawing</h2>
+  <label><input type="checkbox" id="mirH"> Mirror left/right <span class="key">H</span></label>
+  <label><input type="checkbox" id="mirV"> Mirror top/bottom <span class="key">V</span></label>
+  <label><input type="checkbox" id="snap" checked> Snap to brick size <span class="key">G</span></label>
+  <div class="hint">
+    <b>Drag</b> to paint, <b>right-drag</b> to erase, <b>Shift+drag</b> fills a box.
+    <b>Ctrl+Z / Ctrl+Y</b> undo / redo.
+  </div>
+
+  <h2>Whole level</h2>
+  <div class="row">
+    <button data-shift="-1,0" title="Move everything left">←</button>
+    <button data-shift="1,0" title="Move everything right">→</button>
+    <button data-shift="0,-1" title="Move everything up">↑</button>
+    <button data-shift="0,1" title="Move everything down">↓</button>
+    <button id="flipH" title="Flip left/right">Flip ↔</button>
+    <button id="flipV" title="Flip top/bottom">Flip ↕</button>
+  </div>
+  <div class="row">
+    <button id="btnClear">Clear</button>
+    <button id="btnUndo" title="Ctrl+Z">Undo</button>
+    <button id="btnRedo" title="Ctrl+Y">Redo</button>
+  </div>
+
+  <h2>Bricks</h2>
+  <div class="stats" id="stats"></div>
+
+  <h2>Trace image</h2>
+  <div class="row">
+    <button id="btnImg">Load image…</button>
+    <button id="btnImgClear" disabled>Remove</button>
+  </div>
+  <div id="imgControls" hidden>
+    <label><input type="checkbox" id="imgShow" checked> Show <input type="checkbox" id="imgTop"> On top of bricks</label>
+    <label>Opacity <input type="range" id="imgAlpha" min="5" max="100" value="45"></label>
+    <label>Zoom <input type="range" id="imgZoom" min="25" max="300" value="100"></label>
+    <h2>Fill from image</h2>
+    <label>Cells that are
+      <select id="imgMode">
+        <option value="dark">dark</option>
+        <option value="light">light</option>
+        <option value="alpha">opaque</option>
+      </select>
+    </label>
+    <label>Threshold <input type="range" id="imgThr" min="5" max="95" value="50"></label>
+    <label><input type="checkbox" id="imgMerge" checked> Merge into large/rect bricks</label>
+    <div class="row"><button id="btnFill" title="Replaces the bricks (undoable)">Fill from image</button></div>
+    <div class="hint">Drop an image anywhere on the page to load it too.</div>
+  </div>
+
+  <h2>Text</h2>
+  <textarea id="text" spellcheck="false"></textarea>
+  <div class="row">
+    <button id="btnApplyText" title="Load the text above into the editor">Apply text</button>
+    <button id="btnCopy">Copy</button>
+  </div>
+</aside>
+
+<input type="file" id="fileIn" accept=".txt,text/plain" hidden>
+<input type="file" id="imgIn" accept="image/*" hidden>
+
+<script>
+'use strict';
+
+/* ---- Game constants: must match src/core/config.h and level_data.h ---- */
+const W = 24, H = 24;          /* GRID_W, GRID_H */
+const FREE = 2;                /* LEVEL_FREE_ROWS: balls spawn in the bottom rows */
+const PLAY = H - FREE;         /* rows a level may use */
+const MAXB = 255;              /* MAX_BRICKS */
+const PX = 8;                  /* game pixels per cell */
+
+/* Brick types: L large 2x2, R rect 2x1, S small 1x1, D diamond (small). */
+const DIM = { L: [2, 2], R: [2, 1], S: [1, 1], D: [1, 1] };
+const TOOLS = [
+  { id: 'L', label: 'Large', key: '1' },
+  { id: 'R', label: 'Rect', key: '2' },
+  { id: 'S', label: 'Small', key: '3' },
+  { id: 'D', label: 'Diamond', key: '4' },
+  { id: 'C', label: 'Cash paint', key: '5' },
+  { id: 'E', label: 'Eraser', key: '6' },
+];
+
+/* ---- Brick look: palette and drawing rules from src/sms/tiles.c ---- */
+const rgb = (r, g, b) => [r * 85, g * 85, b * 85];
+const BLACK = rgb(0, 0, 0), WHITE = rgb(3, 3, 3), GOLD = rgb(3, 2, 0), CYAN = rgb(0, 3, 3);
+const FAMILY = {               /* highlight, body, shadow */
+  L: [rgb(3, 1, 1), rgb(2, 0, 0), rgb(1, 0, 0)],
+  R: [rgb(1, 2, 3), rgb(0, 1, 2), rgb(0, 0, 1)],
+  S: [WHITE, rgb(2, 2, 2), rgb(1, 1, 1)],
+};
+const GEM = [0x00, 0x08, 0x1C, 0x3E, 0x1C, 0x08, 0x00, 0x00];
+
+function brickPixel(t, cash, bx, by) {
+  const [w, h] = DIM[t], gw = w * PX, gh = h * PX;
+  const fam = FAMILY[t === 'D' ? 'S' : t];
+  if (bx === 0 || by === 0 || bx === gw - 1 || by === gh - 1) return cash ? GOLD : BLACK;
+  if (t === 'D') {
+    if (bx === 3 && by === 3) return WHITE;
+    if ((GEM[by] >> bx) & 1) return CYAN;
+  }
+  if (by === 1 || bx === 1) return fam[0];
+  if (by === gh - 2 || bx === gw - 2) return fam[2];
+  return fam[1];
+}
+
+const spriteCache = {};
+function sprite(t, cash) {
+  const k = t + (cash ? '$' : '');
+  if (spriteCache[k]) return spriteCache[k];
+  const [w, h] = DIM[t], c = document.createElement('canvas');
+  c.width = w * PX; c.height = h * PX;
+  const g = c.getContext('2d'), im = g.createImageData(c.width, c.height);
+  for (let y = 0; y < c.height; y++)
+    for (let x = 0; x < c.width; x++) {
+      const p = brickPixel(t, cash, x, y), o = (y * c.width + x) * 4;
+      im.data[o] = p[0]; im.data[o + 1] = p[1]; im.data[o + 2] = p[2]; im.data[o + 3] = 255;
+    }
+  g.putImageData(im, 0, 0);
+  return (spriteCache[k] = c);
+}
+
+/* ---- Level model ---- */
+let bricks = [];               /* { x, y, t: 'L'|'R'|'S'|'D', cash } */
+const occ = new Int16Array(W * H);
+
+function rebuild() {
+  occ.fill(-1);
+  bricks.forEach((b, i) => {
+    const [w, h] = DIM[b.t];
+    for (let j = 0; j < h; j++) for (let k = 0; k < w; k++) occ[(b.y + j) * W + b.x + k] = i;
+  });
+}
+function brickAt(x, y) {
+  return x < 0 || y < 0 || x >= W || y >= H ? -1 : occ[y * W + x];
+}
+function fits(t, x, y) {
+  const [w, h] = DIM[t];
+  if (x < 0 || y < 0 || x + w > W || y + h > PLAY) return false;
+  for (let j = 0; j < h; j++) for (let k = 0; k < w; k++) if (occ[(y + j) * W + x + k] >= 0) return false;
+  return true;
+}
+function addBrick(t, x, y, cash) {
+  if (bricks.length >= MAXB || !fits(t, x, y)) return false;
+  bricks.push({ x, y, t, cash: t !== 'D' && cash });
+  rebuild();
+  return true;
+}
+function removeAt(x, y) {
+  const i = brickAt(x, y);
+  if (i < 0) return false;
+  bricks.splice(i, 1);
+  rebuild();
+  return true;
+}
+
+/* ---- Text format (tools/levelc.c) ---- */
+function brickChar(b) {
+  if (b.t === 'D') return 'D';
+  return b.cash ? b.t.toLowerCase() : b.t;
+}
+function toText() {
+  const grid = Array.from({ length: H }, () => Array(W).fill('.'));
+  for (const b of bricks) {
+    const [w, h] = DIM[b.t], c = brickChar(b);
+    for (let j = 0; j < h; j++) for (let k = 0; k < w; k++) grid[b.y + j][b.x + k] = c;
+  }
+  const out = ['# name: ' + (levelName.trim() || 'Untitled')];
+  for (const l of levelNotes.split('\n')) if (l.trim()) out.push('# ' + l.trim());
+  for (const r of grid) out.push(r.join(''));
+  return out.join('\n') + '\n';
+}
+
+/* Same rules as levelc: bricks read left to right, top to bottom; the first
+   unclaimed cell of a letter starts a brick that must find its whole shape. */
+function parse(text) {
+  const lines = text.split('\n');
+  if (lines.length && lines[lines.length - 1] === '') lines.pop();     /* the final newline */
+  const rows = [], notes = [];
+  let name = '';
+  const fail = (ln, msg) => { throw new Error((ln ? 'line ' + ln + ': ' : '') + msg); };
+  lines.forEach((raw, i) => {
+    const s = raw.replace(/[\r ]+$/, ''), ln = i + 1;
+    if (s.startsWith('#')) {
+      if (s.startsWith('# name:')) name = s.slice(7).trim();
+      else notes.push(s.replace(/^# ?/, ''));
+      return;
+    }
+    if (!s.length && !rows.length) return;
+    if (rows.length >= H) {
+      if (!s.length) return;
+      fail(ln, 'more than ' + H + ' grid lines');
+    }
+    if (s.length !== W) fail(ln, 'grid line has ' + s.length + ' cells, want ' + W);
+    rows.push({ s, ln });
+  });
+  if (rows.length !== H) fail(0, rows.length + ' grid lines, want ' + H);
+
+  const claimed = new Uint8Array(W * H), out = [];
+  const kinds = { L: ['L', 0], R: ['R', 0], S: ['S', 0], l: ['L', 1], r: ['R', 1], s: ['S', 1], D: ['D', 0] };
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const c = rows[y].s[x];
+      if (c === '.' || claimed[y * W + x]) continue;
+      const kind = kinds[c];
+      if (!kind) fail(rows[y].ln, 'column ' + (x + 1) + ": unknown cell '" + c + "'");
+      const [t, cash] = kind, [w, h] = DIM[t];
+      for (let j = 0; j < h; j++)
+        for (let k = 0; k < w; k++)
+          if (y + j >= H || x + k >= W || rows[y + j].s[x + k] !== c || claimed[(y + j) * W + x + k])
+            fail(rows[y].ln, 'column ' + (x + 1) + ": '" + c + "' doesn't make a whole " + w + 'x' + h + ' brick');
+      if (y + h > PLAY) fail(rows[y].ln, 'column ' + (x + 1) + ': the bottom ' + FREE + ' rows must stay empty');
+      for (let j = 0; j < h; j++) for (let k = 0; k < w; k++) claimed[(y + j) * W + x + k] = 1;
+      out.push({ x, y, t, cash: !!cash });
+    }
+  if (out.length > MAXB) fail(0, 'too many bricks (' + out.length + ', max ' + MAXB + ')');
+  return { bricks: out, name, notes: notes.join('\n') };
+}
+
+/* ---- Editor state ---- */
+let tool = 'L', levelName = '', levelNotes = '';
+let mirH = false, mirV = false, snap = true;
+let undoStack = [], redoStack = [];
+let savedText = '';
+let fileHandle = null, fileName = '';
+let dirHandle = null, folderFiles = [];
+let hover = null, stroke = null;
+let img = null;
+
+const $ = id => document.getElementById(id);
+const board = $('board'), ctx = board.getContext('2d');
+let SCALE = 3;
+
+function snapshot() { return JSON.stringify(bricks); }
+function restore(s) { bricks = JSON.parse(s); rebuild(); }
+function pushUndo(before) {
+  undoStack.push(before);
+  if (undoStack.length > 300) undoStack.shift();
+  redoStack = [];
+}
+function edit(fn) {                   /* one undoable change */
+  const before = snapshot();
+  fn();
+  if (snapshot() !== before) pushUndo(before);
+  changed();
+}
+function undo() {
+  if (!undoStack.length) return;
+  redoStack.push(snapshot()); restore(undoStack.pop()); changed();
+}
+function redo() {
+  if (!redoStack.length) return;
+  undoStack.push(snapshot()); restore(redoStack.pop()); changed();
+}
+
+function status(msg, cls) {
+  const s = $('status');
+  s.textContent = msg || '';
+  s.className = cls || '';
+}
+
+/* ---- Placement with snapping and mirroring ---- */
+function cellSize(t) { return DIM[t === 'C' || t === 'E' ? 'S' : t]; }
+function snapPos(t, x, y) {
+  const [w, h] = cellSize(t);
+  return snap ? [x - x % w, y - y % h] : [x, y];
+}
+function mirrors(t, x, y) {
+  const [w, h] = cellSize(t), list = [[x, y]];
+  if (mirH) list.push([W - x - w, y]);
+  if (mirV) list.push([x, PLAY - y - h]);
+  if (mirH && mirV) list.push([W - x - w, PLAY - y - h]);
+  const seen = new Set();
+  return list.filter(([a, b]) => !seen.has(a + ',' + b) && seen.add(a + ',' + b));
+}
+function cashOn() { return $('cash').checked; }
+
+function placeAt(x, y) {
+  for (const [a, b] of mirrors(tool, x, y)) addBrick(tool, a, b, cashOn());
+}
+function eraseAt(x, y) {
+  for (const [a, b] of mirrors('S', x, y)) removeAt(a, b);
+}
+function paintCashAt(x, y, val) {
+  for (const [a, b] of mirrors('S', x, y)) {
+    const i = brickAt(a, b);
+    if (i >= 0 && bricks[i].t !== 'D') bricks[i].cash = val;
+  }
+}
+function boxPositions(t, x0, y0, x1, y1) {
+  const [w, h] = DIM[t], out = [];
+  const ax = Math.min(x0, x1), ay = Math.min(y0, y1), bx = Math.max(x0, x1), by = Math.max(y0, y1);
+  const [sx, sy] = snapPos(t, ax, ay);
+  for (let y = sy; y + h - 1 <= by; y += h)
+    for (let x = sx; x + w - 1 <= bx; x += w) out.push([x, y]);
+  return out;
+}
+
+/* ---- Drawing ---- */
+function imgRect() {
+  const aw = W * PX * SCALE, ah = PLAY * PX * SCALE;
+  const z = $('imgZoom').value / 100;
+  const s = Math.min(aw / img.width, ah / img.height) * z;
+  const w = img.width * s, h = img.height * s;
+  return { x: (aw - w) / 2, y: (ah - h) / 2, w, h };
+}
+function drawImage() {
+  if (!img || !$('imgShow').checked) return;
+  const r = imgRect();
+  ctx.save();
+  ctx.globalAlpha = $('imgAlpha').value / 100;
+  ctx.imageSmoothingEnabled = true;
+  ctx.beginPath(); ctx.rect(0, 0, W * PX * SCALE, PLAY * PX * SCALE); ctx.clip();
+  ctx.drawImage(img, r.x, r.y, r.w, r.h);
+  ctx.restore();
+}
+function drawBrick(t, cash, x, y, alpha) {
+  const [w, h] = DIM[t], cs = PX * SCALE;
+  ctx.globalAlpha = alpha;
+  ctx.drawImage(sprite(t, cash), x * cs, y * cs, w * cs, h * cs);
+  ctx.globalAlpha = 1;
+}
+function outline(x, y, w, h, color) {
+  const cs = PX * SCALE;
+  ctx.strokeStyle = color; ctx.lineWidth = 2;
+  ctx.strokeRect(x * cs + 1, y * cs + 1, w * cs - 2, h * cs - 2);
+}
+
+function draw() {
+  const cs = PX * SCALE;
+  ctx.imageSmoothingEnabled = false;
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, board.width, board.height);
+  if (!$('imgTop').checked) drawImage();
+
+  /* grid */
+  ctx.lineWidth = 1;
+  for (let i = 1; i < W; i++) {
+    ctx.strokeStyle = i % 4 ? 'rgba(255,255,255,.05)' : 'rgba(255,255,255,.11)';
+    ctx.beginPath(); ctx.moveTo(i * cs + .5, 0); ctx.lineTo(i * cs + .5, H * cs); ctx.stroke();
+  }
+  for (let i = 1; i < H; i++) {
+    ctx.strokeStyle = i % 4 ? 'rgba(255,255,255,.05)' : 'rgba(255,255,255,.11)';
+    ctx.beginPath(); ctx.moveTo(0, i * cs + .5); ctx.lineTo(W * cs, i * cs + .5); ctx.stroke();
+  }
+
+  /* spawn rows */
+  ctx.fillStyle = 'rgba(255,70,70,.13)';
+  ctx.fillRect(0, PLAY * cs, W * cs, FREE * cs);
+  ctx.fillStyle = 'rgba(255,140,140,.55)';
+  ctx.font = Math.max(10, cs * 0.55) + 'px system-ui, sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('ball spawn: keep empty', W * cs / 2, (PLAY + FREE / 2) * cs);
+
+  for (const b of bricks) drawBrick(b.t, b.cash, b.x, b.y, 1);
+  if ($('imgTop').checked) drawImage();
+
+  /* mirror axes */
+  ctx.setLineDash([6, 5]); ctx.strokeStyle = 'rgba(79,163,255,.6)'; ctx.lineWidth = 1;
+  if (mirH) { ctx.beginPath(); ctx.moveTo(W * cs / 2 + .5, 0); ctx.lineTo(W * cs / 2 + .5, PLAY * cs); ctx.stroke(); }
+  if (mirV) { ctx.beginPath(); ctx.moveTo(0, PLAY * cs / 2 + .5); ctx.lineTo(W * cs, PLAY * cs / 2 + .5); ctx.stroke(); }
+  ctx.setLineDash([]);
+
+  drawGhost();
+}
+
+function drawGhost() {
+  if (!hover) return;
+  if (stroke && stroke.mode === 'box') {
+    for (const [x, y] of boxPositions(tool, stroke.x, stroke.y, hover.x, hover.y))
+      for (const [a, b] of mirrors(tool, x, y))
+        if (fits(tool, a, b)) drawBrick(tool, cashOn(), a, b, .55);
+    const ax = Math.min(stroke.x, hover.x), ay = Math.min(stroke.y, hover.y);
+    outline(ax, ay, Math.abs(hover.x - stroke.x) + 1, Math.abs(hover.y - stroke.y) + 1, 'rgba(79,163,255,.8)');
+    return;
+  }
+  if (tool === 'E' || tool === 'C' || (stroke && stroke.mode === 'erase')) {
+    const col = tool === 'C' && !(stroke && stroke.mode === 'erase') ? 'rgba(255,176,32,.9)' : 'rgba(255,90,90,.9)';
+    for (const [a, b] of mirrors('S', hover.x, hover.y)) {
+      const i = brickAt(a, b);
+      if (i >= 0) { const br = bricks[i], [w, h] = DIM[br.t]; outline(br.x, br.y, w, h, col); }
+      else outline(a, b, 1, 1, 'rgba(255,255,255,.25)');
+    }
+    return;
+  }
+  if (stroke) return;
+  const [x, y] = snapPos(tool, hover.x, hover.y);
+  for (const [a, b] of mirrors(tool, x, y)) {
+    const [w, h] = DIM[tool];
+    if (fits(tool, a, b) && bricks.length < MAXB) drawBrick(tool, cashOn(), a, b, .5);
+    else outline(a, b, w, h, 'rgba(255,90,90,.7)');
+  }
+}
+
+function fitScale() {
+  const main = document.querySelector('main');
+  const availW = main.clientWidth - 24, availH = window.innerHeight - 100;
+  SCALE = Math.max(1.5, Math.min(4, Math.floor(Math.min(availW / (W * PX), availH / (H * PX)) * 2) / 2));
+  board.width = W * PX * SCALE;
+  board.height = H * PX * SCALE;
+  draw();
+}
+
+/* ---- Side panels ---- */
+function updateStats() {
+  const n = { L: 0, R: 0, S: 0, D: 0 };
+  let cash = 0;
+  for (const b of bricks) { n[b.t]++; if (b.cash) cash++; }
+  const total = bricks.length;
+  const rows = [
+    ['Large', n.L], ['Rect', n.R], ['Small', n.S], ['Diamond', n.D], ['Cash', cash],
+  ];
+  $('stats').innerHTML = rows.map(([k, v]) => `<span>${k}</span><span class="v">${v}</span>`).join('') +
+    `<span class="total">Total</span><span class="v total" style="color:${
+      total >= MAXB ? 'var(--bad)' : total > MAXB * 0.9 ? 'var(--warn)' : 'inherit'}">${total} / ${MAXB}</span>`;
+}
+function isDirty() { return toText() !== savedText; }
+function updateTitle() {
+  const t = (fileName || 'Untitled') + (isDirty() ? ' •' : '');
+  $('title').textContent = t;
+  document.title = t + ' - Level Editor';
+}
+function changed() {
+  updateStats();
+  updateTitle();
+  if (document.activeElement !== $('text')) $('text').value = toText();
+  $('btnUndo').disabled = !undoStack.length;
+  $('btnRedo').disabled = !redoStack.length;
+  draw();
+}
+
+function loadLevel(text, name, handle) {
+  let lv;
+  try { lv = parse(text); }
+  catch (e) { status((name || 'text') + ': ' + e.message, 'bad'); return false; }
+  bricks = lv.bricks; rebuild();
+  levelName = lv.name; levelNotes = lv.notes;
+  $('name').value = levelName; $('notes').value = levelNotes;
+  undoStack = []; redoStack = [];
+  fileName = name || ''; fileHandle = handle || null;
+  savedText = toText();
+  $('text').value = savedText;
+  changed();
+  markCurrent();
+  status('Loaded ' + (name || 'text') + ' (' + bricks.length + ' bricks).', 'good');
+  return true;
+}
+function confirmDiscard() {
+  return !isDirty() || confirm('Discard unsaved changes to ' + (fileName || 'this level') + '?');
+}
+
+/* ---- Files ---- */
+const hasFS = 'showOpenFilePicker' in window;
+const hasDir = 'showDirectoryPicker' in window;
+const TXT_TYPES = [{ description: 'Level text', accept: { 'text/plain': ['.txt'] } }];
+
+function slug(s) {
+  return (s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'level').slice(0, 40);
+}
+function nextNumber() {
+  let n = 0;
+  for (const f of folderFiles) { const m = /^(\d+)/.exec(f.name); if (m) n = Math.max(n, +m[1]); }
+  return String(n + 1).padStart(2, '0');
+}
+function suggestedName() {
+  return fileName || nextNumber() + '-' + slug(levelName) + '.txt';
+}
+async function writeHandle(h, text) {
+  const w = await h.createWritable();
+  await w.write(text);
+  await w.close();
+}
+function checkSavable() {
+  if (!bricks.length) { status('Not saved: a level needs at least one brick (levelc rejects empty levels).', 'bad'); return false; }
+  return true;
+}
+async function save() {
+  if (!checkSavable()) return;
+  const text = toText();
+  try {
+    if (!fileHandle && dirHandle) {
+      fileName = suggestedName();
+      fileHandle = await dirHandle.getFileHandle(fileName, { create: true });
+    }
+    if (!fileHandle) return saveAs();
+    await writeHandle(fileHandle, text);
+    savedText = text;
+    fileName = fileHandle.name;
+    changed();
+    status('Saved ' + fileName + '. make rebuilds level_data.c from it.', 'good');
+    if (dirHandle) refreshFolder();
+  } catch (e) {
+    if (e.name !== 'AbortError') status('Save failed: ' + e.message, 'bad');
+  }
+}
+async function saveAs() {
+  if (!checkSavable()) return;
+  const text = toText();
+  if ('showSaveFilePicker' in window) {
+    try {
+      const opts = { suggestedName: suggestedName(), types: TXT_TYPES };
+      if (dirHandle) opts.startIn = dirHandle;
+      const h = await showSaveFilePicker(opts);
+      await writeHandle(h, text);
+      fileHandle = h; fileName = h.name; savedText = text;
+      changed();
+      status('Saved ' + fileName + '.', 'good');
+      if (dirHandle) refreshFolder();
+    } catch (e) {
+      if (e.name !== 'AbortError') status('Save failed: ' + e.message, 'bad');
+    }
+    return;
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+  a.download = suggestedName();
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  fileName = a.download; savedText = text;
+  changed();
+  status('Downloaded ' + a.download + ': move it into levels/.', 'warn');
+}
+async function openFile() {
+  if (!confirmDiscard()) return;
+  if (hasFS) {
+    try {
+      const opts = { types: TXT_TYPES };
+      if (dirHandle) opts.startIn = dirHandle;
+      const [h] = await showOpenFilePicker(opts);
+      loadLevel(await (await h.getFile()).text(), h.name, h);
+    } catch (e) {
+      if (e.name !== 'AbortError') status('Open failed: ' + e.message, 'bad');
+    }
+  } else $('fileIn').click();
+}
+function newLevel() {
+  if (!confirmDiscard()) return;
+  bricks = []; rebuild();
+  levelName = ''; levelNotes = '';
+  $('name').value = ''; $('notes').value = '';
+  undoStack = []; redoStack = [];
+  fileHandle = null; fileName = '';
+  savedText = toText();
+  changed(); markCurrent();
+  status(dirHandle ? 'New level: Save puts it in the folder as ' + suggestedName() + '.' : 'New level.');
+}
+
+async function pickFolder() {
+  try {
+    dirHandle = await showDirectoryPicker({ id: 'levels', mode: 'readwrite' });
+    $('btnRefresh').disabled = false;
+    await refreshFolder();
+  } catch (e) {
+    if (e.name !== 'AbortError') status('Folder failed: ' + e.message, 'bad');
+  }
+}
+async function refreshFolder() {
+  const list = [];
+  for await (const [name, h] of dirHandle.entries())
+    if (h.kind === 'file' && /\.txt$/i.test(name)) list.push({ name, h });
+  list.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  for (const f of list) {
+    try {
+      const lv = parse(await (await f.h.getFile()).text());
+      f.info = lv.bricks.length + ' bricks'; f.title = lv.name || f.name;
+    } catch (e) { f.err = e.message; f.info = 'error'; f.title = f.name; }
+  }
+  folderFiles = list;
+  $('folderHint').textContent = dirHandle.name + '/: ' + list.length + ' levels' +
+    (list.some(f => f.err) ? ' (some with errors: make will fail)' : '');
+  const ul = $('files');
+  ul.innerHTML = '';
+  for (const f of list) {
+    const li = document.createElement('li');
+    li.title = f.err ? f.name + ': ' + f.err : f.name;
+    if (f.err) li.className = 'err';
+    li.innerHTML = '<span></span><span class="n"></span>';
+    li.firstChild.textContent = f.title;
+    li.lastChild.textContent = f.info;
+    li.onclick = async () => {
+      if (f.name === fileName && fileHandle) return;
+      if (!confirmDiscard()) return;
+      loadLevel(await (await f.h.getFile()).text(), f.name, f.h);
+    };
+    li.dataset.name = f.name;
+    ul.appendChild(li);
+  }
+  markCurrent();
+}
+function markCurrent() {
+  for (const li of $('files').children) li.classList.toggle('cur', li.dataset.name === fileName);
+}
+
+/* ---- Trace image ---- */
+function loadImageFile(file) {
+  const url = URL.createObjectURL(file);
+  const im = new Image();
+  im.onload = () => {
+    img = im;
+    $('imgControls').hidden = false;
+    $('btnImgClear').disabled = false;
+    draw();
+    status('Image loaded: trace over it, or use Fill from image.', 'good');
+  };
+  im.onerror = () => status('Could not read that image.', 'bad');
+  im.src = url;
+}
+function fillFromImage() {
+  if (!img) return;
+  const cw = W * PX, ch = PLAY * PX, c = document.createElement('canvas');
+  c.width = cw; c.height = ch;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  const r = imgRect(), k = 1 / SCALE;
+  g.drawImage(img, r.x * k, r.y * k, r.w * k, r.h * k);
+  const data = g.getImageData(0, 0, cw, ch).data;
+  const mode = $('imgMode').value, thr = $('imgThr').value / 100;
+  const on = new Uint8Array(W * PLAY);
+  for (let cy = 0; cy < PLAY; cy++)
+    for (let cx = 0; cx < W; cx++) {
+      let lum = 0, alpha = 0;
+      for (let y = 0; y < PX; y++)
+        for (let x = 0; x < PX; x++) {
+          const o = ((cy * PX + y) * cw + cx * PX + x) * 4, a = data[o + 3] / 255;
+          alpha += a;
+          lum += a * (0.299 * data[o] + 0.587 * data[o + 1] + 0.114 * data[o + 2]) / 255;
+        }
+      alpha /= PX * PX;
+      lum = alpha ? lum / (PX * PX * alpha) : 0;
+      const v = mode === 'alpha' ? alpha > thr : alpha > 0.5 && (mode === 'dark' ? lum < thr : lum > thr);
+      on[cy * W + cx] = v ? 1 : 0;
+    }
+  const merge = $('imgMerge').checked, isOn = (x, y) => x < W && y < PLAY && on[y * W + x];
+  edit(() => {
+    bricks = []; rebuild();
+    for (let y = 0; y < PLAY; y++)
+      for (let x = 0; x < W; x++) {
+        if (!on[y * W + x] || brickAt(x, y) >= 0) continue;
+        const free = (a, b) => isOn(a, b) && brickAt(a, b) < 0;
+        if (merge && free(x + 1, y) && free(x, y + 1) && free(x + 1, y + 1)) addBrick('L', x, y, false);
+        else if (merge && free(x + 1, y)) addBrick('R', x, y, false);
+        else addBrick('S', x, y, false);
+      }
+  });
+  status('Filled ' + bricks.length + ' bricks from the image' +
+    (bricks.length >= MAXB ? ': hit the ' + MAXB + ' brick limit, raise the threshold or merge.' : '.'),
+    bricks.length >= MAXB ? 'warn' : 'good');
+}
+
+/* ---- Whole-level transforms ---- */
+function shiftAll(dx, dy) {
+  for (const b of bricks) {
+    const [w, h] = DIM[b.t];
+    if (b.x + dx < 0 || b.y + dy < 0 || b.x + dx + w > W || b.y + dy + h > PLAY)
+      return status('Can\'t move: a brick would leave the field.', 'warn');
+  }
+  edit(() => { for (const b of bricks) { b.x += dx; b.y += dy; } rebuild(); });
+}
+function flip(horiz) {
+  edit(() => {
+    for (const b of bricks) {
+      const [w, h] = DIM[b.t];
+      if (horiz) b.x = W - b.x - w; else b.y = PLAY - b.y - h;
+    }
+    rebuild();
+  });
+}
+
+/* ---- Board input ---- */
+function cellOf(e) {
+  const r = board.getBoundingClientRect(), cs = PX * SCALE * (r.width / board.width);
+  const x = Math.floor((e.clientX - r.left) / cs), y = Math.floor((e.clientY - r.top) / cs);
+  return x >= 0 && y >= 0 && x < W && y < H ? { x, y } : null;
+}
+function strokeAt(c) {
+  if (!c || (stroke.last && stroke.last.x === c.x && stroke.last.y === c.y)) return;
+  stroke.last = c;
+  if (stroke.mode === 'erase') eraseAt(c.x, c.y);
+  else if (stroke.mode === 'cash') paintCashAt(c.x, c.y, stroke.cash);
+  else if (stroke.mode === 'place') { const [x, y] = snapPos(tool, c.x, c.y); placeAt(x, y); }
+}
+board.addEventListener('contextmenu', e => e.preventDefault());
+board.addEventListener('pointerdown', e => {
+  const c = cellOf(e);
+  if (!c || stroke) return;
+  e.preventDefault();
+  board.setPointerCapture(e.pointerId);
+  hover = c;
+  stroke = { before: snapshot(), last: null, mode: 'place' };
+  if (e.button === 2 || tool === 'E') stroke.mode = 'erase';
+  else if (tool === 'C') {
+    const i = brickAt(c.x, c.y);
+    stroke.mode = 'cash';
+    stroke.cash = i >= 0 ? !bricks[i].cash : true;
+  } else if (e.shiftKey) { stroke.mode = 'box'; stroke.x = c.x; stroke.y = c.y; }
+  strokeAt(c);
+  draw();
+});
+board.addEventListener('pointermove', e => {
+  const c = cellOf(e);
+  hover = c;
+  if (stroke && stroke.mode !== 'box') strokeAt(c);
+  draw();
+});
+board.addEventListener('pointerleave', () => { if (!stroke) { hover = null; draw(); } });
+function endStroke() {
+  if (!stroke) return;
+  if (stroke.mode === 'box' && hover) {
+    const full = bricks.length;
+    for (const [x, y] of boxPositions(tool, stroke.x, stroke.y, hover.x, hover.y)) placeAt(x, y);
+    if (bricks.length >= MAXB && full < MAXB) status('Hit the ' + MAXB + ' brick limit.', 'warn');
+  }
+  if (snapshot() !== stroke.before) pushUndo(stroke.before);
+  stroke = null;
+  changed();
+}
+board.addEventListener('pointerup', endStroke);
+board.addEventListener('pointercancel', endStroke);
+
+/* ---- Controls ---- */
+function setTool(t) {
+  tool = t;
+  for (const b of $('tools').children) b.classList.toggle('on', b.dataset.tool === t);
+  draw();
+}
+for (const t of TOOLS) {
+  const b = document.createElement('button');
+  b.dataset.tool = t.id;
+  b.title = t.label + ' (' + t.key + ')';
+  let icon;
+  if (t.id === 'C' || t.id === 'E') {
+    icon = document.createElement('canvas');
+    icon.width = 16; icon.height = 8;
+    const g = icon.getContext('2d');
+    if (t.id === 'C') { g.drawImage(sprite('R', true), 0, 0); }
+    else { g.strokeStyle = '#ff5a5a'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(5, 1); g.lineTo(11, 7); g.moveTo(11, 1); g.lineTo(5, 7); g.stroke(); }
+  } else {
+    const s = sprite(t.id, false);
+    icon = document.createElement('canvas');
+    icon.width = 16; icon.height = 16;
+    icon.getContext('2d').drawImage(s, (16 - s.width) / 2, (16 - s.height) / 2);
+  }
+  icon.style.width = icon.width * 2 + 'px'; icon.style.height = icon.height * 2 + 'px';
+  const lab = document.createElement('span');
+  lab.innerHTML = t.label + ' <span class="key">' + t.key + '</span>';
+  b.append(icon, lab);
+  b.onclick = () => setTool(t.id);
+  $('tools').appendChild(b);
+}
+
+function bindCheck(id, fn) { $(id).addEventListener('change', () => { fn($(id).checked); draw(); }); }
+bindCheck('mirH', v => { mirH = v; });
+bindCheck('mirV', v => { mirV = v; });
+bindCheck('snap', v => { snap = v; });
+$('cash').addEventListener('change', draw);
+$('name').addEventListener('input', () => { levelName = $('name').value; changed(); });
+$('notes').addEventListener('input', () => { levelNotes = $('notes').value; changed(); });
+
+$('btnNew').onclick = newLevel;
+$('btnOpen').onclick = openFile;
+$('btnSave').onclick = save;
+$('btnSaveAs').onclick = saveAs;
+$('btnUndo').onclick = undo;
+$('btnRedo').onclick = redo;
+$('btnClear').onclick = () => edit(() => { bricks = []; rebuild(); });
+$('flipH').onclick = () => flip(true);
+$('flipV').onclick = () => flip(false);
+for (const b of document.querySelectorAll('[data-shift]'))
+  b.onclick = () => { const [dx, dy] = b.dataset.shift.split(',').map(Number); shiftAll(dx, dy); };
+
+if (hasDir) {
+  $('btnFolder').onclick = pickFolder;
+  $('btnRefresh').onclick = refreshFolder;
+} else {
+  $('btnFolder').disabled = true;
+  $('folderHint').textContent = 'Folder access needs Chrome or Edge. Here, Open uploads a file and Save downloads one.';
+}
+$('fileIn').addEventListener('change', async () => {
+  const f = $('fileIn').files[0];
+  if (f) loadLevel(await f.text(), f.name, null);
+  $('fileIn').value = '';
+});
+
+$('btnImg').onclick = () => $('imgIn').click();
+$('imgIn').addEventListener('change', () => { const f = $('imgIn').files[0]; if (f) loadImageFile(f); $('imgIn').value = ''; });
+$('btnImgClear').onclick = () => { img = null; $('imgControls').hidden = true; $('btnImgClear').disabled = true; draw(); };
+for (const id of ['imgShow', 'imgTop', 'imgAlpha', 'imgZoom']) $(id).addEventListener('input', draw);
+$('btnFill').onclick = fillFromImage;
+
+$('btnApplyText').onclick = () => {
+  const before = snapshot(), keepName = fileName, keepHandle = fileHandle, keepSaved = savedText;
+  const undoKeep = undoStack;
+  if (loadLevel($('text').value, keepName, keepHandle)) {
+    savedText = keepSaved;
+    undoStack = undoKeep;
+    if (snapshot() !== before) pushUndo(before);
+    changed();
+    status('Applied the text.', 'good');
+  }
+};
+$('btnCopy').onclick = async () => {
+  try { await navigator.clipboard.writeText(toText()); status('Copied the level text.', 'good'); }
+  catch (e) { $('text').select(); status('Select-all done: press Ctrl+C.', 'warn'); }
+};
+
+document.addEventListener('dragover', e => e.preventDefault());
+document.addEventListener('drop', async e => {
+  e.preventDefault();
+  const f = e.dataTransfer.files[0];
+  if (!f) return;
+  if (f.type.startsWith('image/')) loadImageFile(f);
+  else if (confirmDiscard()) loadLevel(await f.text(), f.name, null);
+});
+
+document.addEventListener('keydown', e => {
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && e.target.type !== 'checkbox' && e.target.type !== 'range';
+  const k = e.key.toLowerCase();
+  if (e.ctrlKey || e.metaKey) {
+    if (k === 's') { e.preventDefault(); e.shiftKey ? saveAs() : save(); }
+    else if (k === 'o') { e.preventDefault(); openFile(); }
+    else if (k === 'n' && !e.shiftKey) { e.preventDefault(); newLevel(); }
+    else if (!typing && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
+    else if (!typing && k === 'y') { e.preventDefault(); redo(); }
+    return;
+  }
+  if (typing || e.altKey) return;
+  const t = TOOLS.find(t => t.key === e.key);
+  if (t) setTool(t.id);
+  else if (k === 'c') { $('cash').checked = !$('cash').checked; draw(); }
+  else if (k === 'h') { $('mirH').click(); }
+  else if (k === 'v') { $('mirV').click(); }
+  else if (k === 'g') { $('snap').click(); }
+});
+
+window.addEventListener('beforeunload', e => { if (isDirty()) { e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('resize', fitScale);
+
+setTool('L');
+rebuild();
+savedText = toText();
+$('text').value = savedText;
+fitScale();
+changed();
+status(hasDir ? 'Open folder → pick levels/ to start.' : 'Open a level, or start drawing.');
+</script>
+</body>
+</html>

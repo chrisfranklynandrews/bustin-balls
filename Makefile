@@ -49,13 +49,16 @@ PC_CFLAGS  := -std=c11 -O2 -g $(PC_WARN) $(INC) -DBB_PC_TESTS
 PC_CORE_CFLAGS := $(PC_CFLAGS) -mgeneral-regs-only
 
 Z80_CFLAGS := -mz80 --std-c11 $(INC)
-SMS_CFLAGS := $(Z80_CFLAGS) -I$(SMSLIB_INC) -Isrc/sms --peep-file $(PEEP_RULES)
+# --nmos-z80: the SMS has an NMOS Z80, whose `ld a,i` can report interrupts
+# off when an interrupt lands on it; __critical then never re-enables them
+# and the game freezes in SMS_waitForVBlank (seen in Phase 9, sound_play).
+SMS_CFLAGS := $(Z80_CFLAGS) -I$(SMSLIB_INC) -Isrc/sms --peep-file $(PEEP_RULES) --nmos-z80
 
 # A recipe that fails (e.g. check-map) must not leave its target behind,
 # or the next make treats the broken file as up to date.
 .DELETE_ON_ERROR:
 
-.PHONY: all test lint pc-test z80-test z80-bench pc-sim pc-calib pc-bot stage-table sms run clean
+.PHONY: all test lint pc-test z80-test z80-bench pc-sim pc-calib pc-bot stage-table levels sms run clean
 all: test pc-sim $(BUILD)/pc/ballbreaker-bot.exe sms
 
 test: lint pc-test z80-test
@@ -75,6 +78,14 @@ lint:
 
 # ---- PC ----------------------------------------------------------------
 PC_CORE_OBJ := $(CORE_SRC:src/core/%.c=$(BUILD)/pc/core/%.o)
+# The tests (PC and Z80) link fixed fixture levels (tests/levels/, compiled
+# like the real ones) instead of levels/: goldens stay the same on both CPUs
+# and don't change when levels are added or edited, and the unbanked 64KB
+# Z80 test programs don't grow with content. levelc checks the real levels
+# at build time and the bot (pc-bot) plays them.
+TEST_LEVEL_TXT    := $(sort $(wildcard tests/levels/*.txt))
+LEVEL_FIXTURE     := $(BUILD)/levels/level_fixture.c
+PC_TEST_CORE_OBJ  := $(filter-out %/level_data.o,$(PC_CORE_OBJ)) $(BUILD)/pc/level_fixture.o
 
 $(BUILD)/pc/core/%.o: src/core/%.c src/core/*.h
 	@mkdir -p $(@D)
@@ -84,7 +95,7 @@ $(BUILD)/pc/%.o: %.c src/core/*.h tests/*.h
 	@mkdir -p $(@D)
 	$(CC_PC) $(PC_CFLAGS) -c $< -o $@
 
-$(BUILD)/pc/test_core.exe: $(PC_CORE_OBJ) $(TEST_SRC:%.c=$(BUILD)/pc/%.o) $(PC_TEST_SRC:%.c=$(BUILD)/pc/%.o) $(BUILD)/pc/tests/support_pc.o
+$(BUILD)/pc/test_core.exe: $(PC_TEST_CORE_OBJ) $(TEST_SRC:%.c=$(BUILD)/pc/%.o) $(PC_TEST_SRC:%.c=$(BUILD)/pc/%.o) $(BUILD)/pc/tests/support_pc.o
 	$(CC_PC) $^ -o $@
 
 $(BUILD)/pc/ballbreaker-sim.exe: $(PC_CORE_OBJ) $(BUILD)/pc/src/pc/sim_main.o
@@ -111,6 +122,32 @@ pc-bot: $(BUILD)/pc/ballbreaker-bot.exe
 $(BUILD)/pc/gen_stage_table.exe: $(filter-out %/stage_table.o,$(PC_CORE_OBJ)) $(BUILD)/pc/tools/gen_stage_table.o
 	$(CC_PC) $^ -o $@
 
+# Levels: tools/levelc compiles the levels/ .txt files into
+# src/core/level_data.c (checked in) whenever a level is added, removed,
+# renamed or changed. $(LEVEL_LIST) holds the file list and is rewritten only
+# when the list changes, so a deleted level also triggers a rebuild.
+LEVEL_TXT  := $(sort $(wildcard levels/*.txt))
+LEVEL_LIST := $(BUILD)/levels.list
+LEVELC_DEP := tools/levelc.c src/core/config.h src/core/field.h src/core/level_data.h src/core/bb_types.h
+$(shell mkdir -p $(BUILD) && echo '$(LEVEL_TXT)' > $(LEVEL_LIST).new \
+  && (cmp -s $(LEVEL_LIST).new $(LEVEL_LIST) || cp $(LEVEL_LIST).new $(LEVEL_LIST)); rm -f $(LEVEL_LIST).new)
+
+$(BUILD)/pc/levelc.exe: $(LEVELC_DEP)
+	@mkdir -p $(@D)
+	$(CC_PC) $(PC_CFLAGS) $< -o $@
+
+src/core/level_data.c: $(LEVEL_TXT) $(LEVEL_LIST) $(LEVELC_DEP) | $(BUILD)/pc/levelc.exe
+	$(BUILD)/pc/levelc.exe $@ $(LEVEL_TXT)
+
+$(LEVEL_FIXTURE): $(TEST_LEVEL_TXT) $(LEVELC_DEP) | $(BUILD)/pc/levelc.exe
+	@mkdir -p $(@D)
+	$(BUILD)/pc/levelc.exe $@ $(TEST_LEVEL_TXT)
+
+$(BUILD)/pc/level_fixture.o: $(LEVEL_FIXTURE) src/core/*.h
+	$(CC_PC) $(PC_CORE_CFLAGS) -c $< -o $@
+
+levels: src/core/level_data.c
+
 stage-table: $(BUILD)/pc/gen_stage_table.exe
 	$< src/core/stage_table.c.tmp && mv src/core/stage_table.c.tmp src/core/stage_table.c
 
@@ -134,7 +171,11 @@ pc-calib: $(BUILD)/pc-calib/ballbreaker-calib.exe
 # ---- Z80 tests under ucsim ---------------------------------------------
 # Two programs (test_main.c TEST_PART): all the tests and the core no longer
 # fit one 64KB program. Each part links the whole core.
-Z80T_COMMON := $(patsubst %.c,$(BUILD)/z80test/%.rel,$(CORE_SRC) tests/testfw.c tests/support_z80.c)
+Z80T_COMMON := $(patsubst %.c,$(BUILD)/z80test/%.rel,$(filter-out src/core/level_data.c,$(CORE_SRC)) tests/testfw.c tests/support_z80.c) \
+               $(BUILD)/z80test/level_fixture.rel
+
+$(BUILD)/z80test/level_fixture.rel: $(LEVEL_FIXTURE) src/core/*.h
+	$(SDCC) $(Z80_CFLAGS) -c $< -o $@
 Z80T_PART1  := $(patsubst %.c,$(BUILD)/z80test/%.rel,tests/test_core.c tests/test_bignum.c tests/test_sim.c)
 Z80T_PART2  := $(patsubst %.c,$(BUILD)/z80test/%.rel,tests/test_economy.c tests/test_prestige.c tests/test_save.c)
 
@@ -209,23 +250,26 @@ $(SMSLIB_LIB): $(SMSLIB_OBJ)
 # stays in bank 0. Their public functions are marked BB_BANKED (bb_types.h).
 SMS_BANK1_SRC := src/core/bignum.c src/core/economy.c src/core/field_build.c src/core/levels.c src/core/autoplay.c src/core/seek.c
 SMS_BANK2_SRC := src/core/prestige.c src/sms/flash.c src/sms/menu.c src/sms/tiles.c src/core/save.c src/sms/savegame.c src/core/stage_table.c
-SMS_BANKED_HDR := $(SMS_BANK1_SRC:.c=.h) $(SMS_BANK2_SRC:.c=.h)
+SMS_BANK3_SRC := src/core/level_data.c
+SMS_BANKED_HDR := $(SMS_BANK1_SRC:.c=.h) $(SMS_BANK2_SRC:.c=.h) $(SMS_BANK3_SRC:.c=.h)
 
 sms_obj = $(patsubst %.c,$(BUILD)/sms/%.rel,$(1))
-SMS_FIXED_OBJ := $(call sms_obj,$(filter-out $(SMS_BANK1_SRC) $(SMS_BANK2_SRC),$(CORE_SRC) $(wildcard src/sms/*.c)))
+SMS_FIXED_OBJ := $(call sms_obj,$(filter-out $(SMS_BANK1_SRC) $(SMS_BANK2_SRC) $(SMS_BANK3_SRC),$(CORE_SRC) $(wildcard src/sms/*.c)))
 SMS_BANK1_OBJ := $(call sms_obj,$(SMS_BANK1_SRC))
 SMS_BANK2_OBJ := $(call sms_obj,$(SMS_BANK2_SRC))
+SMS_BANK3_OBJ := $(call sms_obj,$(SMS_BANK3_SRC))
 $(SMS_BANK1_OBJ): SMS_SEG := --codeseg BANK1
 $(SMS_BANK2_OBJ): SMS_SEG := --codeseg BANK2
+$(SMS_BANK3_OBJ): SMS_SEG := --codeseg BANK3
 
 $(BUILD)/sms/%.rel: %.c src/core/*.h src/sms/*.h
 	@mkdir -p $(@D)
 	$(SDCC) $(SMS_CFLAGS) -DBB_SMS_BANKED $(SMS_SEG) -c $< -o $@
 
 # crt0 first, banked modules last in ascending bank order (devkitSMS README)
-$(BUILD)/sms/ballbreaker.ihx: $(SMS_FIXED_OBJ) $(SMS_BANK1_OBJ) $(SMS_BANK2_OBJ) $(SMSLIB_LIB)
-	$(SDCC) -mz80 --no-std-crt0 --data-loc 0xC000 -Wl-b_BANK1=0x14000 -Wl-b_BANK2=0x24000 -o $@ \
-	  $(CRT0_SMS) $(SMS_FIXED_OBJ) $(SMSLIB_LIB) $(SMS_BANK1_OBJ) $(SMS_BANK2_OBJ)
+$(BUILD)/sms/ballbreaker.ihx: $(SMS_FIXED_OBJ) $(SMS_BANK1_OBJ) $(SMS_BANK2_OBJ) $(SMS_BANK3_OBJ) $(SMSLIB_LIB)
+	$(SDCC) -mz80 --no-std-crt0 --data-loc 0xC000 -Wl-b_BANK1=0x14000 -Wl-b_BANK2=0x24000 -Wl-b_BANK3=0x34000 -o $@ \
+	  $(CRT0_SMS) $(SMS_FIXED_OBJ) $(SMSLIB_LIB) $(SMS_BANK1_OBJ) $(SMS_BANK2_OBJ) $(SMS_BANK3_OBJ)
 	@sh tools/check-map.sh $(BUILD)/sms/ballbreaker.map banked
 
 $(BUILD)/sms/ballbreaker.sms: $(BUILD)/sms/ballbreaker.ihx
