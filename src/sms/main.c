@@ -19,6 +19,7 @@
 #include "levels.h"
 #include "gfx.h"
 #include "tiles.h"
+#include "savegame.h"
 #include "autoplay.h"
 #include "game.h"
 #include "panel.h"
@@ -30,6 +31,11 @@
 #define DIRTY_PER_FRAME 8u
 /* HUD values refresh every this many frames (on a frame with no sim tick). */
 #define HUD_FRAMES 20u
+/* Timed autosave (design.md section 6): at the first stage clear after
+   AUTOSAVE_FRAMES, where the new stage hides the hitch, or after
+   AUTOSAVE_MAX_FRAMES anyway (stuck on one stage). */
+#define AUTOSAVE_FRAMES     (30u * FRAME_HZ)
+#define AUTOSAVE_MAX_FRAMES (120u * FRAME_HZ)
 
 World w;
 Run   run;
@@ -230,6 +236,8 @@ static void draw_balls(void)
 
 /* Simulation for one frame: SIM_HZ ticks per second at FRAME_HZ frames per
    second. Returns true if at least one tick ran. */
+static bool stage_cleared;             /* this frame: for the autosave */
+
 static bool simulate(void)
 {
     static uint8_t acc = 0;
@@ -248,23 +256,28 @@ static bool simulate(void)
         if (autobuy && sim_ticks % SIM_HZ == 0u && autoplay_step(&run, &w, 4u))
             panel_shop_dirty();
     }
-    if (w.field.alive == 0u) econ_next_stage(&run, &w);
+    if (w.field.alive == 0u) {
+        econ_next_stage(&run, &w);
+        stage_cleared = true;
+    }
     return ticked;
 }
 
 void main(void)
 {
-    uint8_t frame = 0;
-    uint16_t pressed, held;
+    uint8_t frame = 0, loaded;
+    uint16_t pressed, held, keys, last_keys = 0, save_timer = 0;
     bool ticked, pause;
 
     SMS_VRAMmemsetW(0, 0x0000, 16384);
     tiles_init();
     world_init(&w, 1u);
     meta_init(&meta);
-    meta_start_run(&meta, &run, &w);
+    loaded = savegame_load();               /* restores meta, run and balls */
+    if (loaded == SG_NONE) meta_start_run(&meta, &run, &w);
     panel_init();
     draw_all();
+    if (loaded == SG_BETWEEN) menu_open_between();
 
     for (;;) {
         SMS_waitForVBlank();
@@ -275,12 +288,19 @@ void main(void)
         ticked = menu_between_runs() ? false : simulate();
 
         if (profiler) gfx_profile_colour(RGB(2,0,0));
-        pressed = SMS_getKeysPressed();
-        held = SMS_getKeysHeld();
+        /* Edges against our own last read, not SMSlib's: its previous-keys
+           copy updates every VBlank, so when a frame overruns (busy late
+           game, menu drawing) a press seen at one VBlank is gone by the next
+           and SMS_getKeysPressed() never reports it. */
+        keys = SMS_getKeysStatus();
+        pressed = (uint16_t)(keys & ~last_keys);
+        held = (uint16_t)(keys & last_keys);
+        last_keys = keys;
         pause = SMS_queryPauseRequested();
         if (pause) SMS_resetPauseRequest();
 
         if (menu_is_open()) {
+            save_timer = 0;             /* closing the menu saves */
             if (pause) menu_close();
             else menu_frame(pressed);
         } else if (pause) {
@@ -291,7 +311,18 @@ void main(void)
             panel_frame();
             draw_dirty();
             draw_balls();
+            /* a save takes about 3.5 frames: at a stage clear, or the
+               fallback on a frame with no sim tick (1 in 6 on NTSC) */
+            if (save_timer < AUTOSAVE_MAX_FRAMES) save_timer++;
+            if ((stage_cleared && save_timer >= AUTOSAVE_FRAMES)
+                    || (save_timer >= AUTOSAVE_MAX_FRAMES && !ticked)) {
+                save_timer = 0;
+                savegame_write(false);
+                ticked = true;              /* the HUD update waits a frame */
+            }
         }
+
+        stage_cleared = false;
 
         /* HUD values on a frame with no sim tick (1 in 6 on NTSC): spare time */
         frame++;

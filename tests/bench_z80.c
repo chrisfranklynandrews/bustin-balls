@@ -10,10 +10,16 @@
 #include "world.h"
 #include "levels.h"
 #include "seek.h"
+#include "save.h"
 
 __sfr __at 0xff sif;
 
 static World world;
+#if OP == 20 || OP == 21 || OP == 22
+static Run brun;
+static Meta bmeta;
+static uint8_t bslot[SAVE_SLOT_SIZE];
+#endif
 
 volatile uint32_t v_u32a = 123456789uL, v_u32b = 987654uL;
 volatile uint16_t v_u16a = 40000u, v_u16b = 1234u;
@@ -53,6 +59,22 @@ int main(void)
     (void)world_add_ball(&world, BALL_SEEKING);
     world.balls[0].tgt = BRICK_NONE;
     world_seek(&world, &world.balls[0]);              /* pick a target */
+#endif
+#if OP == 20 || OP == 22
+    /* a late-game save: 250 balls bought, upgrade levels in the 30s-60s */
+    world_init(&world, 5u);
+    meta_init(&bmeta);
+    bmeta.unlocked = 0x0Fu;
+    meta_start_run(&bmeta, &brun, &world);
+    brun.stage = 150u;
+    brun.bought[0] = 100u; brun.bought[1] = 60u; brun.bought[2] = 50u; brun.bought[3] = 40u;
+    for (i = 0; i < BALL_TYPES; i++) {
+        world_set_owned(&world, (uint8_t)i, brun.bought[i]);
+        brun.level[i][0] = 14u;
+        brun.level[i][1] = 60u;
+    }
+    econ_refresh(&brun, &world);         /* real cached values for that state */
+    save_pack(bslot, 1u, &bmeta, &brun, &world, 0u);
 #endif
 #if OP == 17
     /* full real pool plus hidden balls up to 255 owned (the SMS worst case) */
@@ -105,6 +127,20 @@ int main(void)
 #elif OP == 18
         /* Seeking re-aim at a live target (the usual case) */
         world_seek(&world, &world.balls[0]);
+#elif OP == 20
+        /* loading that save: cached prices read back, the stage rebuilt */
+        (void)save_unpack(bslot, &bmeta, &brun, &world);
+#elif OP == 21
+        /* starting a run with a stage-96 head start (closing the shop after a prestige) */
+        {
+            RunMods mods;
+            econ_mods_default(&mods);
+            mods.start_stage = 96u;
+            econ_new_run(&brun, &world, &mods);
+        }
+#elif OP == 22
+        /* writing that save into RAM (before the copy to SRAM) */
+        save_pack(bslot, 2u, &bmeta, &brun, &world, 0u);
 #elif OP == 19
         /* Seeking re-aim that first picks a new target */
         world.balls[0].tgt = BRICK_NONE;

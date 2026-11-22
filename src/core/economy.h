@@ -125,8 +125,13 @@ void econ_format_hud(char *out, const BigNum *a) BB_BANKED;
 uint8_t econ_speed_for(uint8_t type, uint8_t level) BB_BANKED;
 
 /* Recomputes every cached value from the persistent state and pushes speed
-   and damage into the world. Slow (big-number maths): only after loading. */
+   and damage into the world. Slow: steps through every price and stage (a
+   late game is ~30M T on Z80), so loading restores the cached prices and HP
+   instead and calls econ_refresh_light. */
 void econ_refresh(Run *r, World *w) BB_BANKED;
+/* Recomputes only what's cheap from the cached prices and stage values
+   (power, paid rewards) and pushes speed and damage into the world. */
+void econ_refresh_light(Run *r, World *w) BB_BANKED;
 
 /* Order-sensitive digest of the run state, for PC-vs-Z80 cross-checks. */
 uint16_t econ_checksum(const Run *r) BB_BANKED;

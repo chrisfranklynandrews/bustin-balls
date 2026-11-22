@@ -15,6 +15,7 @@ int main(void)
     tf_puts("sim\n");      test_sim();
     tf_puts("economy\n");  test_economy();
     tf_puts("prestige\n"); test_prestige();
+    tf_puts("save\n");     test_save();
 #ifdef BB_PC_TESTS
     test_bignum_fuzz_pc();
 #endif

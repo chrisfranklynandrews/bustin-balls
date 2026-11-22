@@ -27,13 +27,14 @@
 #define ROW_PRICE 20u
 #define ROW_BULK 21u
 
-enum { ACT_BALL = 0, ACT_SELL, ACT_SPD, ACT_POW, ACTS };
+/* BALL- last: least wanted, and easy to land on by accident */
+enum { ACT_BALL = 0, ACT_SPD, ACT_POW, ACT_SELL, ACTS };
 enum { PS_PRICE = 0, PS_LOCKED, PS_FULL, PS_MAX, PS_NONE, PS_REFUND };
 /* Upgrade kind of an SPD / POW action. */
 #define ACT_KIND(a) ((uint8_t)((a) - ACT_SPD))
 
 static const char * const type_name[BALL_TYPES] = { "BAS", "HVY", "PSN", "SEK" };
-static const char * const act_name[ACTS] = { "BALL+", "BALL-", "SPD", "POW" };
+static const char * const act_name[ACTS] = { "BALL+", "SPD", "POW", "BALL-" };
 static const uint8_t bulk_qty[4] = { 1u, 10u, 20u, 255u };
 static const char * const bulk_name[4] = { "BUY x1", "BUY x10", "BUY x20", "BUY MAX" };
 static BigNum refund;               /* BALL-: what selling pays, as last drawn */
@@ -147,7 +148,7 @@ static void draw_shop(void)
     buf[0] = '<';
     buf[PW - 1u] = '>';
     for (i = 0; act_name[sel_act][i]; i++) buf[1u + i] = act_name[sel_act][i];
-    if (sel_act >= ACT_SPD) {
+    if (sel_act == ACT_SPD || sel_act == ACT_POW) {
         char lv[6];
         uint8_t n = text_u16(lv, run.level[sel_type][ACT_KIND(sel_act)]);
         for (i = 0; i < n; i++) buf[(PW - 1u) - n + i] = lv[i];
