@@ -5,6 +5,7 @@
 #include "levels.h"
 #include "field_build.h"
 #include "economy.h"
+#include "level_data.h"
 
 #define w (test_world[0])  /* too big for the Z80 stack */
 
@@ -307,8 +308,125 @@ static void test_seek_wall(void)
     CHECK(b->vx > 0);
 }
 
+/* Stages 2..301 with a pool of n layouts: every stage picks from the pool,
+   never the layout of the stage before, and each cycle of n stages uses
+   every layout once. *hash digests the order. */
+static bool order_ok(uint8_t n, uint16_t *hash)
+{
+    static bool seen[255];
+    uint8_t i, lv, prev = LEVEL_FIRST, used = 0;
+    uint16_t stage, h = 0;
+    bool ok = level_pick(1u, n) == LEVEL_FIRST;
+
+    for (i = 0; i < n; i++) seen[i] = false;
+    for (stage = 2u; stage < 302u; stage++) {
+        lv = level_pick(stage, n);
+        ok = ok && lv < n && (n == 1u || lv != prev);
+        if (lv < n && !seen[lv]) { seen[lv] = true; used++; }
+        if ((uint16_t)(stage - 2u) % n == (uint16_t)(n - 1u)) {   /* end of a cycle: all used */
+            ok = ok && used == n;
+            for (i = 0; i < n; i++) seen[i] = false;
+            used = 0;
+        }
+        prev = lv;
+        h = (uint16_t)(h * 31u + lv);
+    }
+    *hash = h;
+    return ok;
+}
+
+/* Hand-made levels (the tests/levels/ fixtures on both PC and Z80)
+   load as levelc compiled them (its checksum, so adding
+   levels needs no new golden) and keep the spawn rows empty; stages go
+   through the pool in shuffled cycles with no immediate repeats. The
+   shuffle's goldens use fixed pool sizes, independent of the level count. */
+static void test_levels(void)
+{
+    Field *f = &w.field;
+    uint8_t i, n = (uint8_t)(level_data_count() + LEVEL_PROCEDURAL);
+    uint16_t h = 0;
+    bool ok = true;
+
+    CHECK(level_data_count() >= 1u);
+    for (i = 0; i < level_data_count(); i++) {
+        uint8_t y, x, k;
+        level_data_build(f, i);
+        ok = ok && f->alive > 0u && f->alive == f->count;
+        for (y = (uint8_t)(GRID_H - LEVEL_FREE_ROWS); y < GRID_H; y++)
+            for (x = 0; x < GRID_W; x++) ok = ok && f->cells[y][x] == BRICK_NONE;
+        for (k = 0; k < f->count; k++) {
+            h = LEVEL_SUM_STEP(h, f->bricks[k].x);
+            h = LEVEL_SUM_STEP(h, f->bricks[k].y);
+            h = LEVEL_SUM_STEP(h, f->bricks[k].info);
+        }
+    }
+    CHECK(ok);
+    CHECK_EQ16(h, level_data_sum());
+
+    CHECK_EQ16(level_for_stage(1u), LEVEL_FIRST);
+    CHECK_EQ16(level_for_stage(40u), level_pick(40u, n));
+    CHECK(order_ok(n, &h));
+    CHECK(order_ok(1u, &h));
+    CHECK(order_ok(2u, &h));
+    CHECK(order_ok(5u, &h));
+    CHECK_EQ16(h, 0x3980);                               /* golden: 5 layouts */
+    CHECK(order_ok(14u, &h));
+    CHECK_EQ16(h, 0xD20A);                               /* golden: 14 layouts */
+    CHECK(order_ok(255u, &h));
+}
+
+/* The field's per-lane cell counts match its cells, and alive matches the
+   bricks marked alive (the hidden-hit ray and seek loops rely on both). */
+static bool field_consistent(const Field *f)
+{
+    uint8_t x, y, i, alive = 0;
+    uint8_t col[GRID_W];
+
+    for (x = 0; x < GRID_W; x++) col[x] = 0;
+    for (y = 0; y < GRID_H; y++) {
+        uint8_t row = 0;
+        for (x = 0; x < GRID_W; x++)
+            if (f->cells[y][x] != BRICK_NONE) { row++; col[x]++; }
+        if (row != f->row_cells[y]) return false;
+    }
+    for (x = 0; x < GRID_W; x++) if (col[x] != f->col_cells[x]) return false;
+    for (i = 0; i < f->count; i++) if (f->bricks[i].info & BI_ALIVE) alive++;
+    return alive == f->alive;
+}
+
+/* Every hand-made level is played to the end with all ball types (seeking
+   and poison included) and hidden hits, and the field stays consistent.
+   Content-independent: no goldens, so adding levels never breaks it. */
+static void test_levels_play(void)
+{
+    uint8_t lv, t, s;
+    uint16_t i;
+    bool cleared = true, ok = true;
+
+    for (lv = 0; lv < level_data_count(); lv++) {
+        world_init(&w, (uint16_t)(lv + 1u));
+        level_data_build(&w.field, lv);
+        world_new_stage(&w);
+        world_set_owned(&w, BALL_BASIC, 26u);
+        world_set_owned(&w, BALL_POISON, 2u);
+        world_set_owned(&w, BALL_SEEKING, 3u);
+        for (t = 0; t < BALL_TYPES; t++)
+            for (s = 0; s < BRICK_SIZES; s++) world_set_damage(&w, t, s, 20000u);
+        for (i = 0; i < 6000u && w.field.alive; i++) {
+            world_step(&w);
+            if ((i & 63u) == 0u) ok = ok && field_consistent(&w.field);
+        }
+        ok = ok && field_consistent(&w.field);
+        if (w.field.alive) cleared = false;
+    }
+    CHECK(ok);
+    CHECK(cleared);
+}
+
 void test_sim(void)
 {
+    test_levels();
+    test_levels_play();
     test_seek();
     test_seek_wall();
     test_pool_allocation();

@@ -35,6 +35,7 @@ make -j8                          # lint + tests (PC and Z80) + sim + ROM
 | `make z80-test` | **The same tests** built with SDCC, run on an emulated Z80 (`ucsim_z80`) |
 | `make z80-bench` | Z80 cycle counts for core operations (slow) |
 | `make pc-sim` | Headless simulator: `build/pc/ballbreaker-sim.exe [seed] [steps]` |
+| `make levels` | Recompiles `levels/*.txt` into `src/core/level_data.c` (also automatic whenever a level changes) |
 | `make sms` | ROM: `build/sms/ballbreaker.sms` |
 | `make run` | Build the ROM and open it in Emulicious |
 
@@ -51,10 +52,12 @@ Current ROM controls:
 
 ```
 src/core/   shared game logic, portable C (PC, Z80, later 68k)
-src/pc/     PC front-ends (headless simulator)
+src/pc/     PC tools: headless simulator, balancing bot, level balance (writes src/core/level_balance.c)
 src/sms/    Master System front-end
 tests/      core tests; support_pc.c / support_z80.c adapt them to each platform
 docs/       design notes and roadmap
+levels/     hand-made levels, one text grid per file (format in tools/levelc.c)
+tools/      level editor (level-editor.html: open in Chrome/Edge), level compiler, stage-table generator, build checks
 third_party/devkitSMS   submodule (SMSlib is built from source into build/smslib)
 ```
 

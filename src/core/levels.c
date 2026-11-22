@@ -1,5 +1,8 @@
 #include "levels.h"
 #include "field_build.h"
+#include "level_data.h"
+#include "level_balance.h"
+#include "rng.h"
 
 void level_load_test(Field *f, uint8_t variant) BB_BANKED
 {
@@ -49,8 +52,75 @@ static void level_first(Field *f)
                               x == GRID_W / 2u - 2u ? BI_CASH : 0u);
 }
 
+/*
+ * Which layout a stage uses (stages 2 on): the pool is the hand-made levels
+ * plus LEVEL_PROCEDURAL generated ones. Stages go through the pool in
+ * cycles, each cycle in its own seeded shuffle, so a stage always gets the
+ * same layout but the order isn't obvious. A cycle never starts with the
+ * layout the previous one ended on.
+ */
+
+/* Cycle `cycle`'s shuffle of n layouts into order[] (Fisher-Yates, seeded
+   by the cycle). */
+static void shuffle(uint8_t *order, uint16_t cycle, uint8_t n)
+{
+    uint8_t i, j, t;
+    Rng g;
+
+    rng_seed(&g, (uint16_t)(cycle * 40503u + 0x1234u));
+    for (i = 0; i < n; i++) order[i] = i;
+    for (i = (uint8_t)(n - 1u); i > 0u; i--) {
+        /* 8x8-bit multiply: i + 1 <= 255, so this fits 16 bits (no 32-bit
+           multiply on Z80) */
+        j = (uint8_t)(((uint16_t)(uint8_t)(rng_next(&g) >> 8) * (uint16_t)(i + 1u)) >> 8);
+        t = order[i]; order[i] = order[j]; order[j] = t;
+    }
+}
+
+/* Entry pos of cycle `cycle`. A cycle that would start with the layout the
+   previous one ended on swaps its first two entries. That never moves a
+   last entry when n > 2, so the previous cycle's last is its plain shuffle's
+   last (no recursion). n <= 2 simply alternates. */
+static uint8_t shuffled(uint16_t cycle, uint8_t n, uint8_t pos)
+{
+    uint8_t order[255], prev_last = 0xFFu, t;
+
+    if (n <= 2u) return pos;                /* 0, 1, 0, 1...: never repeats */
+    if (cycle > 0u) {
+        shuffle(order, (uint16_t)(cycle - 1u), n);
+        prev_last = order[n - 1u];
+    }
+    shuffle(order, cycle, n);
+    if (cycle > 0u && order[0] == prev_last) { t = order[0]; order[0] = order[1]; order[1] = t; }
+    return order[pos];
+}
+
+uint8_t level_pick(uint16_t stage, uint8_t n) BB_BANKED
+{
+    uint16_t k;
+
+    if (stage <= 1u) return LEVEL_FIRST;
+    k = (uint16_t)(stage - 2u);
+    return shuffled((uint16_t)(k / n), n, (uint8_t)(k % n));
+}
+
+uint8_t level_for_stage(uint16_t stage) BB_BANKED
+{
+    return level_pick(stage, (uint8_t)(level_data_count() + LEVEL_PROCEDURAL));
+}
+
 void level_load_stage(Field *f, uint16_t stage) BB_BANKED
 {
-    if (stage <= 1u) level_first(f);
-    else level_load_test(f, (uint8_t)stage);
+    uint8_t count = level_data_count();             /* one banked call */
+    uint8_t lv = level_pick(stage, (uint8_t)(count + LEVEL_PROCEDURAL));
+
+    if (lv == LEVEL_FIRST) level_first(f);
+    else if (lv < count) level_data_build(f, lv);
+    else level_load_test(f, (uint8_t)stage);       /* the procedural layout */
+}
+
+void level_stage_balance(uint16_t stage, uint16_t *hp, uint16_t *pay) BB_BANKED
+{
+    /* LEVEL_FIRST and the procedural index are past the table: x1 */
+    level_balance(level_for_stage(stage), hp, pay);
 }

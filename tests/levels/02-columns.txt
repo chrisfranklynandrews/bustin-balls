@@ -1,0 +1,27 @@
+# name: Columns
+# Six columns of rects reaching low, small bricks between them,
+# a diamond under the middle.
+........................
+.RR..RR..RR..RR..RR..RR.
+.RR..RR..RR..RR..RR..RR.
+.RR..RR..RR..RR..RR..RR.
+.RRS.RRS.RRS.RRS.RRS.RR.
+.RR..RR..RR..RR..RR..RR.
+.rr..rr..rr..rr..rr..rr.
+.RR..RR..RR..RR..RR..RR.
+.RR..RR..RR..RR..RR..RR.
+.RR..RR..RR..RR..RR..RR.
+.RRS.RRS.RRS.RRS.RRS.RR.
+.RR..RR..RR..RR..RR..RR.
+.rr..rr..rr..rr..rr..rr.
+.RR..RR..RR..RR..RR..RR.
+.RR..RR..RR..RR..RR..RR.
+.RR..RR..RR..RR..RR..RR.
+.RRS.RRS.RRS.RRS.RRS.RR.
+.RR..RR..RR..RR..RR..RR.
+........................
+............D...........
+........................
+........................
+........................
+........................

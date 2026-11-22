@@ -23,4 +23,5 @@ Incremental brick-breaker for Sega Master System (later Amiga). Read `docs/desig
 - SMSlib is compiled from the submodule's source into `build/smslib` (the prebuilt .lib's calling convention doesn't match SDCC 4.5). Don't modify files inside `third_party/devkitSMS`.
 - NTSC is the reference platform: frame budget 16.67 ms (about 59,700 T). Real-ball pool is 12 (`MAX_BALLS`).
 - No hand-written Z80 assembly until the game design settles (user decision).
+- Keep `--nmos-z80` in `SMS_CFLAGS`: without it `__critical` can leave interrupts off for good (NMOS `ld a,i` bug) and the game freezes waiting for VBlank.
 - ROM banking (design.md §7 "ROM layout"): only bank 0 (16KB) is always mapped. Modules listed in the Makefile's `SMS_BANK*_SRC` are banked; their public functions need `BB_BANKED` in header and definition (lint checks headers). Keep per-frame code in bank 0, which is nearly full; put new rarely-run code in a bank. `check-map.sh banked` guards the limits.
