@@ -15,7 +15,8 @@
  *   208..214  hit flash, one per part
  *   215..228  break debris: frame * 7 + part
  *   229..244  diamond (small brick with a gem): outline * 4 + state
- *   245..255  free
+ *   245..246  loading bar: filled, empty
+ *   247..255  free
  *   256..259  ball sprites (sprites use tiles 256+)
  *   260..267  HUD ball icons, normal and selected (background tiles 256+)
  *   352..447  font, grey (dimmed text)
@@ -34,6 +35,8 @@
 #define TILE_FLASH_BASE   208u
 #define TILE_DEBRIS_BASE  215u
 #define TILE_DIAMOND_BASE 229u
+#define TILE_BAR_ON       245u
+#define TILE_BAR_OFF      246u
 #define TILE_ICON_BASE    260u
 #define TILE_FONT_DIM     352u
 #define gfx_brick_index(part, state, outline) \

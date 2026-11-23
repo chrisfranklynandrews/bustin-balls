@@ -8,7 +8,12 @@
 
 #include "bb_types.h"
 
-/* Uploads all tiles and both palettes (VRAM layout in gfx.h). */
+/* Uploads all tiles and both palettes (VRAM layout in gfx.h). Shows the
+   loading screen first (title and a progress bar, with the display on) and
+   leaves it up: the rest of the boot runs behind it. */
 void tiles_init(void) BB_BANKED;
+/* Ends the loading screen: display off and the screen cleared, for the
+   game's first full draw (which turns the display back on). */
+void tiles_loading_end(void) BB_BANKED;
 
 #endif

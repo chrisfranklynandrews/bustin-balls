@@ -300,6 +300,7 @@ void main(void)
     meta_init(&meta);
     loaded = savegame_load();               /* restores meta, run and balls */
     if (loaded == SG_NONE) meta_start_run(&meta, &run, &w);
+    tiles_loading_end();
     panel_init();
     draw_all();
     if (loaded == SG_BETWEEN) menu_open_between();

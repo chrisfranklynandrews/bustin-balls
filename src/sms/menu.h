@@ -1,7 +1,8 @@
 /*
  * menu.h - the pause menu: covers the playfield (columns 0-23) while the
  * game keeps running underneath. Pages (Left/Right): PRESTIGE, UPGRADES
- * (prestige shop, PP), DIAMONDS (unlocks and stars), DEBUG. Up/Down picks
+ * (prestige shop, PP), DIAMONDS (unlocks and stars), OPTIONS, GLOSSARY
+ * (the abbreviations on screen), DEBUG. Up/Down picks
  * an item, Button 1 buys or confirms, Button 2 or Pause closes.
  *
  * Prestiging ends the run inside the menu; the next run starts when the
