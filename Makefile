@@ -7,7 +7,8 @@
 #   make pc-bot     - the greedy bot plays whole runs (economy balancing)
 #   make pc-levels  - level balance report (the scales make writes into level_balance.c)
 #   make sms        - build the Master System ROM (build/sms/ballbreaker.sms)
-#   make run        - build the ROM and open it in Emulicious
+#   make run        - build the ROM and open it in Emulicious (NTSC;
+#                     `make run TV=pal` for PAL)
 #   make clean
 #
 # Machine-specific settings (e.g. EMULICIOUS path) go in local.mk (git-ignored).
@@ -27,6 +28,9 @@ CC_PC      ?= gcc
 SDCC       ?= sdcc
 UCSIM      ?= ucsim_z80
 EMULICIOUS ?= C:/Tools/Emulicious/Emulicious.exe
+# TV system for `make run`: ntsc (the reference) or pal. Set explicitly on
+# every launch, since Emulicious remembers the last setting.
+TV ?= ntsc
 
 DEVKITSMS  := third_party/devkitSMS
 SMSLIB_INC := $(DEVKITSMS)/SMSlib/src
@@ -308,7 +312,8 @@ $(BUILD)/sms/ballbreaker.sms: $(BUILD)/sms/ballbreaker.ihx
 sms: $(BUILD)/sms/ballbreaker.sms
 
 run: sms
-	"$(EMULICIOUS)" "$(abspath $(BUILD)/sms/ballbreaker.sms)" &
+	@case "$(TV)" in ntsc|pal) ;; *) echo "TV must be ntsc or pal" >&2; exit 1;; esac
+	"$(EMULICIOUS)" -set SMSPAL=$(if $(filter pal,$(TV)),true,false) "$(abspath $(BUILD)/sms/ballbreaker.sms)" &
 
 clean:
 	rm -rf $(BUILD)

@@ -37,7 +37,7 @@ make -j8                          # lint + tests (PC and Z80) + sim + ROM
 | `make pc-sim` | Headless simulator: `build/pc/ballbreaker-sim.exe [seed] [steps]` |
 | `make levels` | Recompiles `levels/*.txt` into `src/core/level_data.c` (also automatic whenever a level changes) |
 | `make sms` | ROM: `build/sms/ballbreaker.sms` |
-| `make run` | Build the ROM and open it in Emulicious |
+| `make run` | Build the ROM and open it in Emulicious (NTSC; `make run TV=pal` for PAL) |
 
 VS Code: `Ctrl+Shift+B` builds; tasks are in `.vscode/tasks.json`.
 

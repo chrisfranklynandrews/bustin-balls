@@ -131,6 +131,7 @@ Not needed: the SMS build runs fast enough in Emulicious to play and judge the g
 
 ## Phase 10 — Polish & release
 - Verify NTSC timing (played in NTSC in Emulicious throughout so far), test in more than one emulator, write the README/manual, release the ROM.
+- PAL: detect the region at boot and step timing by 50 or 60 frames per second (today `FRAME_HZ` is fixed at 60, so PAL runs at about 83% speed: design.md §5). Check with `make run TV=pal`.
 - Decide whether the DEBUG page ships (hide it, or build it only into debug ROMs).
 
 ## Later — Amiga 1200

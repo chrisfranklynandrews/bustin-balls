@@ -2,7 +2,7 @@
 
 Working title. A single-player incremental ("idle") brick-breaker for retro hardware, inspired by the genre of modern idle ball-breaker games but redesigned around 8/16-bit constraints.
 
-- **Primary target:** Sega Master System. **NTSC (60 Hz) is the reference** for timing and frame budgets everywhere, so behaviour is consistent; PAL just has spare time. Runs in emulators; real hardware not required.
+- **Primary target:** Sega Master System. **NTSC (60 Hz) is the reference** for timing and frame budgets everywhere, so behaviour is consistent. PAL frames are longer, so the frame budget has spare time there, but the game must still detect PAL and step by 50 Hz (not done yet: see §5 and Phase 10). Runs in emulators; real hardware not required.
 - **Later target:** Amiga 1200 (AGA). No Amiga work until the game is proven on SMS.
 - **Dev target:** PC (Windows), for tests, simulation and balancing.
 
@@ -264,7 +264,7 @@ SDCC 4.5.24 #16497 miscompiles `x <<= 8` on a `uint32_t` stored on the stack: it
 
 ## 5. Time & idling
 
-- **Simulation time is separate from display refresh.** Balls move in units per second, not per frame. **NTSC is the reference** — Decided: frame budgets are NTSC's **16.67 ms (about 59,700 T)**, and PAL simply has spare time.
+- **Simulation time is separate from display refresh.** Balls move in units per second, not per frame. **NTSC is the reference** — Decided: frame budgets are NTSC's **16.67 ms (about 59,700 T)**, and PAL has spare time per frame. **Not yet true on PAL:** the SMS loop counts frames as 60 per second (`FRAME_HZ` in `src/sms/main.c`) for the simulation tick rate, autosave timer, HUD and menu refresh, so on a 50 Hz machine the game runs at about 83% speed (music tempo probably too). Fix planned for Phase 10: detect the region at boot and use 50 or 60.
 - **No offline progress** — Decided. The SMS has no real-time clock, so it can't know how long it was switched off. Idling happens only while it's running. (The Amiga could do offline progress later, but it isn't a requirement.)
 
 ---
