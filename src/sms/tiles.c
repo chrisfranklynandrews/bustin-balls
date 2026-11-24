@@ -12,6 +12,7 @@
 #include "flash.h"
 #include "tiles.h"
 #include "world.h"
+#include "text.h"
 
 /*
  * BG palette 0 (bricks only; SMS colours are 2 bits per channel):
@@ -157,6 +158,73 @@ static void emit_part(uint8_t part, uint16_t tile)
     SMS_loadTiles(tilebuf, tile, 32);
 }
 
+/*
+ * Loading screen (shown by tiles_init while it generates the bricks, about
+ * a second or two): the title, a progress bar, and once the brick tiles
+ * exist, a row of bricks above and below. Uses only the font, two bar tiles
+ * and the brick tiles, so it can stay up while the rest is generated.
+ */
+#define BAR_X     6u
+#define BAR_Y     13u
+#define BAR_W     20u
+#define LOAD_STEPS (GFX_STATES * GFX_PARTS + GFX_PARTS + 1u)   /* see bar_step calls */
+static uint8_t load_step, bar_shown;
+
+static void bar_step(void)
+{
+    uint8_t want;
+
+    if (load_step < LOAD_STEPS) load_step++;
+    want = (uint8_t)((uint16_t)load_step * BAR_W / LOAD_STEPS);
+    if (want == bar_shown) return;
+    SMS_setNextTileatXY(BAR_X + bar_shown, BAR_Y);
+    for (; bar_shown < want; bar_shown++) SMS_setTile(TILE_BAR_ON | TILE_USE_SPRITE_PALETTE);
+}
+
+/* A solid tile of colour c into tilebuf. */
+static void solid_tile(uint8_t c)
+{
+    uint8_t i;
+    for (i = 0; i < 32u; i++) tilebuf[i] = (c >> (i & 3u)) & 1u ? 0xFFu : 0x00u;
+}
+
+static void loading_screen(void)
+{
+    uint8_t x;
+
+    solid_tile(1u);                         /* palette 1: white */
+    SMS_loadTiles(tilebuf, TILE_BAR_ON, 32);
+    solid_tile(3u);                         /* dark grey */
+    SMS_loadTiles(tilebuf, TILE_BAR_OFF, 32);
+    text_at(10, 10, "BALL BREAKER", TEXT_NORMAL);
+    text_at(12, 15, "LOADING", TEXT_DIM);
+    SMS_setNextTileatXY(BAR_X, BAR_Y);
+    for (x = 0; x < BAR_W; x++) SMS_setTile(TILE_BAR_OFF | TILE_USE_SPRITE_PALETTE);
+    SMS_displayOn();
+}
+
+/* Rows of fresh rect bricks framing the title, every fourth one cash. */
+static void loading_bricks(void)
+{
+    static const uint8_t rows[2] = { 7u, 17u };
+    uint8_t r, x;
+
+    for (r = 0; r < 2u; r++) {
+        SMS_setNextTileatXY(4, rows[r]);
+        for (x = 0; x < 12u; x++) {
+            uint8_t outline = (uint8_t)(((x + r * 2u) & 3u) == 1u ? 2u : 0u);
+            SMS_setTile(gfx_brick_index(4u, 3u, outline));
+            SMS_setTile(gfx_brick_index(5u, 3u, outline));
+        }
+    }
+}
+
+void tiles_loading_end(void) BB_BANKED
+{
+    SMS_displayOff();
+    SMS_VRAMmemsetW(XYtoADDR(0, 0), 0x0000, 32u * 24u * 2u);
+}
+
 static void make_brick_tiles(void)
 {
     uint8_t part, state, outline;
@@ -174,6 +242,7 @@ static void make_brick_tiles(void)
                     emit_part(part, (uint16_t)(TILE_DIAMOND_BASE + outline * GFX_STATES + state));
                 }
             }
+            bar_step();
         }
     }
     g_outline = 0;
@@ -183,6 +252,7 @@ static void make_brick_tiles(void)
         g_kind = KIND_DEBRIS;
         for (g_frame = 0; g_frame < GFX_DEBRIS_FRAMES; g_frame++)
             emit_part(part, (uint16_t)(TILE_DEBRIS_BASE + g_frame * GFX_PARTS + part));
+        bar_step();
     }
 }
 
@@ -257,7 +327,9 @@ void tiles_init(void) BB_BANKED
     flash_set_palettes(bg_palette, spr_palette);    /* keeps a RAM copy for flashes */
     SMS_setBackdropColor(0);
 
+    loading_screen();
     make_brick_tiles();
+    loading_bricks();
 
     /*
      * Sprites use the second half of tile memory (tile 256 = VRAM 0x2000).
@@ -276,4 +348,5 @@ void tiles_init(void) BB_BANKED
         make_icon_tile(t, true);
         SMS_loadTiles(tilebuf, gfx_icon_tile(t, true) & 0x1FFu, 32);
     }
+    bar_step();
 }

@@ -2,7 +2,7 @@
 
 Working title. A single-player incremental ("idle") brick-breaker for retro hardware, inspired by the genre of modern idle ball-breaker games but redesigned around 8/16-bit constraints.
 
-- **Primary target:** Sega Master System. **NTSC (60 Hz) is the reference** for timing and frame budgets everywhere, so behaviour is consistent; PAL just has spare time. Runs in emulators; real hardware not required.
+- **Primary target:** Sega Master System. **NTSC (60 Hz) is the reference** for timing and frame budgets everywhere, so behaviour is consistent. PAL frames are longer, so the frame budget has spare time there, but the game must still detect PAL and step by 50 Hz (not done yet: see §5 and Phase 10). Runs in emulators; real hardware not required.
 - **Later target:** Amiga 1200 (AGA). No Amiga work until the game is proven on SMS.
 - **Dev target:** PC (Windows), for tests, simulation and balancing.
 
@@ -264,7 +264,7 @@ SDCC 4.5.24 #16497 miscompiles `x <<= 8` on a `uint32_t` stored on the stack: it
 
 ## 5. Time & idling
 
-- **Simulation time is separate from display refresh.** Balls move in units per second, not per frame. **NTSC is the reference** — Decided: frame budgets are NTSC's **16.67 ms (about 59,700 T)**, and PAL simply has spare time.
+- **Simulation time is separate from display refresh.** Balls move in units per second, not per frame. **NTSC is the reference** — Decided: frame budgets are NTSC's **16.67 ms (about 59,700 T)**, and PAL has spare time per frame. **Not yet true on PAL:** the SMS loop counts frames as 60 per second (`FRAME_HZ` in `src/sms/main.c`) for the simulation tick rate, autosave timer, HUD and menu refresh, so on a 50 Hz machine the game runs at about 83% speed (music tempo probably too). Fix planned for Phase 10: detect the region at boot and use 50 or 60.
 - **No offline progress** — Decided. The SMS has no real-time clock, so it can't know how long it was switched off. Idling happens only while it's running. (The Amiga could do offline progress later, but it isn't a requirement.)
 
 ---
@@ -315,7 +315,7 @@ Costs we accept:
 **Built (Phase 7 placeholder art):** the panel shows CASH, STAGE, PP, DIA, BALLS owned/cap, one row per type (ball icon, short name, count, `--` while locked) and RUN, with a debug AUTO/MAN plus real-ball count on the last row. Font and icons are drawn with palette 1. The ball icon is the sprite tile drawn as a background tile, since background tiles can use tiles 256+. The profiler band now shows only in the playfield, which uses palette 0.
 - **Controls — Decided (Phase 7, user).** Pause is a button on the console, not the pad, so the frequent purchases stay on the pad:
   - **Run shop in the side panel** (`src/sms/panel.c`): Up/Down picks a ball type (corner marks on its icon), Left/Right picks BALL+ / SPD / POW / BALL− (BALL− last, so it is hard to land on by accident), Button 1 buys or sells (hold to repeat), Button 2 cycles the bulk amount once it's unlocked. The panel shows the level and the price, greyed out when unaffordable, the refund for BALL− with a leading `+` (`+7.20K`), or LOCKED / FULL / MAX / NONE. Selling is always one ball at a time, whatever the bulk amount, so MAX can't sell a whole type by accident. Bulk buys go one purchase per frame, so a MAX buy never stalls the game. Input: `main.c` reads the pad once per loop and finds presses against its own previous read; SMSlib's `SMS_getKeysPressed()` compares VBlank to VBlank, so it drops presses whenever a frame overruns.
-  - **Pause menu** (`src/sms/menu.c`) over the playfield, with five pages chosen by Left/Right: PRESTIGE, UPGRADES (PP shop), DIAMONDS (unlocks and stars), OPTIONS (sound on/off, volume LOW/MED/HIGH, screen flashes on/off, RESET GAME with a second press to confirm) and DEBUG (auto-buy, profiler, +10 free balls, cash ×10 (+100 so it works from zero), +100 diamonds, +100 PP, save items). Up/Down picks an item, Button 1 buys, and prestiging needs a second press to confirm. Button 2 or Pause closes the menu.
+  - **Pause menu** (`src/sms/menu.c`) over the playfield, with six pages chosen by Left/Right: PRESTIGE, UPGRADES (PP shop), DIAMONDS (unlocks and stars), OPTIONS (sound on/off, volume LOW/MED/HIGH, screen flashes on/off, RESET GAME with a second press to confirm), GLOSSARY (user request, Phase 9: every abbreviation on screen, PP, DIA, BAS/HVY/PSN/SEK, SPD/POW, BALL+/BALL−, x10, and the number suffixes K M B T q Q s S and `e`) and DEBUG (auto-buy, profiler, NEXT STAGE (skips to the next layout, for checking levels in the game), +10 free balls, cash ×10 (+100 so it works from zero), +100 diamonds, +100 PP, save items). Up/Down picks an item, Button 1 buys, and prestiging needs a second press to confirm. Button 2 or Pause closes the menu.
   - **The game keeps running while the menu is open** (user decision: it's an idle game), with the balls hidden. The exception is between runs: after a prestige nothing runs until the menu closes and the next run starts.
   - The menu draws 3 rows per frame and formats at most one big number per frame, so opening it never stalls the game.
 - The Pause button raises an NMI; SMSlib turns it into a flag that the main loop polls, so the menu never runs inside the interrupt.
@@ -324,14 +324,20 @@ Costs we accept:
 - **Sprite limit — Built (Phase 7):** the VDP shows 8 sprites per scanline and drops the rest, which are the ones later in the sprite table. Each frame the table starts at the next ball, so on a crowded line the drop rotates through every ball on it: they flicker rather than one ball vanishing. With 12 real balls and a 192-line field this is rare.
 - **Background-tile balls** (if the tile-ball experiment is kept) are grey only, drawn with palette 1's two greys, so they read as secondary to the real balls.
 
+### Loading screen — Built (Phase 9, user request)
+Boot spends a second or two generating about 150 tiles pixel by pixel (`tiles.c`) and loading the save. Instead of a black screen, `tiles_init` first loads the font, palettes and two bar tiles, turns the display on and shows BALL BREAKER, a progress bar and LOADING. The bar advances as the brick tiles are generated, and once they exist a row of bricks frames the title. Writes go in during active display, which SMSlib's copies allow (28 T per byte). `tiles_loading_end` then blanks the screen for the first full draw. No "press start": the game starts as soon as it's loaded.
+
 ### ROM layout and banked code — Decided (Phase 7)
 SDCC `__banked` code, following the devkitSMS layout. Only **bank 0 (0x0000–0x3FFF) is always mapped**. Slot 1 (0x4000–0x7FFF) is paged to whichever code bank a banked call needs, by SDCC's trampoline in bank 0. Slot 2 (0x8000–0xBFFF) stays free for banked data later (fonts, tiles, levels).
 
 | ROM bank | Contents (Makefile `SMS_BANK*_SRC`) | Used / free |
 |---|---|---|
-| 0 (fixed) | crt0, SMSlib, simulation (`world`, `field`, `rng`), main loop, `gfx`, `text`, `panel` | 15.1KB, 1.3KB free |
-| 1 | `bignum`, `economy`, `prestige`, `levels`, `autoplay` | 12.3KB, 3.4KB free (SEGA/SDSC headers sit just below 0x8000) |
-| 2 | `menu` | 4.3KB, 11.7KB free |
+| 0 (fixed) | crt0, SMSlib, simulation (`world`, `field`, `rng`), main loop, `gfx`, `text`, `panel`, `sound` | 746 bytes free |
+| 1 | `bignum`, `economy`, `field_build`, `levels`, `autoplay`, `seek` | 1.5KB free (SEGA/SDSC headers sit just below 0x8000) |
+| 2 | `prestige`, `flash`, `menu`, `tiles`, `save`, `savegame` | 1.1KB free |
+| 3 | `level_data`, `level_balance`, `stage_table` (data, read rarely) | 11.6KB free |
+
+Free space as of Phase 9 (the build prints it: `Info: [bank0 ...]`). The stage table moved from bank 2 to bank 3 to make room for the glossary and the loading screen.
 
 - **Rule:** every public function of a banked module carries `BB_BANKED` in its header and definition. It expands to `__banked` only in the SMS build, so the PC and Z80 test builds are unchanged. `make lint` fails if a banked header has a prototype without it.
 - **Rule:** per-frame hot code stays in bank 0. A banked call costs a trampoline (a few hundred T-states), which is fine for the economy (5 times a second), purchases and menus, but not per ball or per brick.

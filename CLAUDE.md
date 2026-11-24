@@ -4,7 +4,7 @@ Incremental brick-breaker for Sega Master System (later Amiga). Read `docs/desig
 
 ## Build & test
 - `make -j8 test` must pass before calling work done: it runs lint, gcc tests and the same tests on emulated Z80 (ucsim_z80).
-- `make -j8 sms` builds `build/sms/ballbreaker.sms`. `make run` opens it in Emulicious (path in `local.mk`).
+- `make -j8 sms` builds `build/sms/ballbreaker.sms`. `make run` opens it in Emulicious (path in `local.mk`), NTSC by default, `TV=pal` for PAL.
 - Tools: MSYS2 make/gcc (`C:\msys64`), SDCC 4.6.0 (`C:\Program Files\SDCC\bin`). When calling MSYS2 make from Git Bash, `TMP` can arrive empty; the Makefile falls back to `build/tmp`.
 - If gcc exits 1 with no message, check PATH: `C:\msys64\ucrt64\bin` must come before SDCC's bin (DLL clash).
 
