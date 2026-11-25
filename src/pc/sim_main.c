@@ -1,8 +1,8 @@
 /*
- * ballbreaker-sim - headless PC simulator over the shared core.
+ * bustinballs-sim - headless PC simulator over the shared core.
  *
- * Usage: ballbreaker-sim [-s seed] [-t seconds] [-b basic,heavy,poison,seeking]
- *   e.g. ballbreaker-sim -t 600 -b 8,2,2,2
+ * Usage: bustinballs-sim [-s seed] [-t seconds] [-b basic,heavy,poison,seeking]
+ *   e.g. bustinballs-sim -t 600 -b 8,2,2,2
  *
  * Damage is a fixed placeholder (Basic: 4 hits per large brick, 8 per rect,
  * 16 per small; Heavy x3) until the Phase 4 economy drives it.
@@ -76,7 +76,7 @@ int main(int argc, char **argv)
     }
     c1 = clock();
 
-    printf("Ball Breaker sim  seed=%u  %u s (%u ticks)  balls=%u (", seed, seconds, ticks, total_balls);
+    printf("Bustin' Balls sim  seed=%u  %u s (%u ticks)  balls=%u (", seed, seconds, ticks, total_balls);
     for (t = 0; t < BALL_TYPES; t++) printf("%s%s %u", t ? ", " : "", type_names[t], counts[t]);
     printf(")\n");
     printf("  hits:           %lu (%.1f/s)\n", (unsigned long)w.hits, (double)w.hits / seconds);

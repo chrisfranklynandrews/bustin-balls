@@ -1,7 +1,7 @@
 /*
- * ballbreaker-levels - level balance (design.md section 3 "Levels").
+ * bustinballs-levels - level balance (design.md section 3 "Levels").
  *
- *   ballbreaker-levels [-o level_balance.c] [-n seeds] [-q]
+ *   bustinballs-levels [-o level_balance.c] [-n seeds] [-q]
  *
  * Hand-made levels differ a lot: one pays a quarter of another, one clears
  * in a third of the time of another. For every hand-made level this finds

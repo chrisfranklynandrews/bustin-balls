@@ -5,11 +5,11 @@
  *
  *   D-pad, Button 1/2: run shop in the panel (panel.h)
  *   Pause:             open/close the menu (prestige, PP shop, diamond shop,
- *                      debug: auto-buy, profiler, free balls)
+ *                      options, glossary; the debug ROM adds DEBUG)
  * Up to MAX_BALLS owned balls are all real; beyond that MAX_BALLS stay real
  * and the rest become hidden hits (Phase 3).
  *
- * Profiler (debug page): BG colour 0 turns blue while the simulation runs and
+ * Profiler (debug ROM, DEBUG page): BG colour 0 turns blue while the simulation runs and
  * red while drawing (visible in the playfield only; HUD and menu use palette
  * 1). Work starts at vblank, so any band visible at the top of the screen is
  * time spent past the vblank period.
@@ -20,7 +20,9 @@
 #include "gfx.h"
 #include "tiles.h"
 #include "savegame.h"
+#ifdef BB_DEBUG
 #include "autoplay.h"
+#endif
 #include "game.h"
 #include "panel.h"
 #include "menu.h"
@@ -44,8 +46,13 @@
 World w;
 Run   run;
 Meta  meta;
+#ifdef BB_DEBUG
 bool  profiler = false;
 bool  autobuy = false;
+#define PROFILE(c) do { if (profiler) gfx_profile_colour(c); } while (0)
+#else
+#define PROFILE(c) ((void)0)
+#endif
 bool  tv_pal = false;
 uint8_t frame_hz = 60u;
 static uint16_t sim_ticks;
@@ -58,6 +65,7 @@ uint16_t game_owned_total(void)
     return n;
 }
 
+#ifdef BB_DEBUG
 void game_add_free_balls(uint8_t n)
 {
     static uint8_t next_type = 0;
@@ -74,6 +82,7 @@ void game_add_free_balls(uint8_t n)
         }
     }
 }
+#endif
 
 void game_redraw_field(void)
 {
@@ -284,8 +293,10 @@ static bool simulate(void)
             econ_collect(&run, &w);
             meta_bank(&meta, &run);
         }
+#ifdef BB_DEBUG
         if (autobuy && sim_ticks % SIM_HZ == 0u && autoplay_step(&run, &w, 4u))
             panel_shop_dirty();
+#endif
     }
     if (w.field.alive == 0u) {
         econ_next_stage(&run, &w);
@@ -326,7 +337,7 @@ void main(void)
         SMS_copySpritestoSAT();         /* sprites prepared last frame */
         if (flash_active) flash_frame();   /* palette writes while still in VBlank */
 
-        if (profiler) gfx_profile_colour(RGB(0,0,2));
+        PROFILE(RGB(0,0,2));
         /* the game keeps running in the menu, except between runs */
         ticked = menu_between_runs() ? false : simulate();
         /* Spare time for the HUD and the fallback autosave. NTSC: the frame
@@ -335,7 +346,7 @@ void main(void)
            a big one can still overrun (design.md section 5). */
         spare = !ticked || tv_pal;
 
-        if (profiler) gfx_profile_colour(RGB(2,0,0));
+        PROFILE(RGB(2,0,0));
         /* Edges against our own last read, not SMSlib's: its previous-keys
            copy updates every VBlank, so when a frame overruns (busy late
            game, menu drawing) a press seen at one VBlank is gone by the next
@@ -380,9 +391,9 @@ void main(void)
             panel_update(false);
             frame = 0;
         }
-        if (profiler) gfx_profile_colour(RGB(0,0,0));
+        PROFILE(RGB(0,0,0));
     }
 }
 
 SMS_EMBED_SEGA_ROM_HEADER(9999, 0);
-SMS_EMBED_SDSC_HEADER_AUTO_DATE(0, 2, "Chris Franklyn", "Ball Breaker", "Incremental brick breaker");
+SMS_EMBED_SDSC_HEADER_AUTO_DATE(0, 2, "Chris Franklyn", "Bustin' Balls", "Incremental brick breaker");

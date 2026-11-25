@@ -1,14 +1,16 @@
-# Ball Breaker build
+# Bustin' Balls build
 #
 #   make            - everything except running: lint, pc-test, z80-test, pc-sim, sms
 #   make test       - lint + core tests on PC (gcc) and on emulated Z80 (sdcc + ucsim_z80)
 #   make z80-bench  - Z80 cycle counts of core operations (see docs/design.md section 4)
-#   make pc-sim     - build the headless simulator (build/pc/ballbreaker-sim.exe)
+#   make pc-sim     - build the headless simulator (build/pc/bustinballs-sim.exe)
 #   make pc-bot     - the greedy bot plays whole runs (economy balancing)
 #   make pc-levels  - level balance report (the scales make writes into level_balance.c)
-#   make sms        - build the Master System ROM (build/sms/ballbreaker.sms)
+#   make sms        - build the Master System ROM (build/sms/bustinballs.sms)
 #   make run        - build the ROM and open it in Emulicious (NTSC;
 #                     `make run TV=pal` for PAL)
+#   DEBUG=1         - with sms/run: the debug ROM (DEBUG page: profiler,
+#                     auto-buy, cheats, save tests) in build/sms-debug
 #   make clean
 #
 # Machine-specific settings (e.g. EMULICIOUS path) go in local.mk (git-ignored).
@@ -64,12 +66,32 @@ Z80_CFLAGS := -mz80 --std-c11 $(INC)
 SMS_DEFS := -DVDPTYPE_DETECTION
 SMS_CFLAGS := $(Z80_CFLAGS) -I$(SMSLIB_INC) -Isrc/sms --peep-file $(PEEP_RULES) --nmos-z80 $(SMS_DEFS)
 
+# DEBUG=1 builds the debug ROM (BB_DEBUG: the DEBUG page, profiler, auto-buy,
+# cheats) apart from the release ROM, so switching never mixes objects and
+# each keeps its own save. SMSlib is the same for both.
+ifeq ($(DEBUG),1)
+SMS_CFLAGS += -DBB_DEBUG
+SMS_DIR := $(BUILD)/sms-debug
+else
+SMS_DIR := $(BUILD)/sms
+endif
+
 # A recipe that fails (e.g. check-map) must not leave its target behind,
 # or the next make treats the broken file as up to date.
 .DELETE_ON_ERROR:
 
+# $(call write_if_changed,file,text): rewrites file only when its text
+# differs, so its date marks the last real change (flag stamps, the level
+# list). Make's own $(file) functions, no shell tools: MSYS2 has no cmp
+# unless diffutils is installed. Not run for `make clean`.
+neq = $(subst x$(1),,x$(2))$(subst x$(2),,x$(1))
+write_if_changed = $(if $(call neq,$(file <$(1)),$(2)),$(shell mkdir -p $(dir $(1)))$(file >$(1),$(2)))
+ifeq ($(MAKECMDGOALS),clean)
+write_if_changed :=
+endif
+
 .PHONY: all test lint pc-test z80-test z80-bench pc-sim pc-calib pc-bot pc-levels stage-table levels sms run clean
-all: test pc-sim $(BUILD)/pc/ballbreaker-bot.exe sms
+all: test pc-sim $(BUILD)/pc/bustinballs-bot.exe sms
 
 test: lint pc-test z80-test
 
@@ -110,33 +132,33 @@ $(BUILD)/pc/%.o: %.c src/core/*.h tests/*.h
 $(BUILD)/pc/test_core.exe: $(PC_TEST_CORE_OBJ) $(TEST_SRC:%.c=$(BUILD)/pc/%.o) $(PC_TEST_SRC:%.c=$(BUILD)/pc/%.o) $(BUILD)/pc/tests/support_pc.o
 	$(CC_PC) $^ -o $@
 
-$(BUILD)/pc/ballbreaker-sim.exe: $(PC_CORE_OBJ) $(BUILD)/pc/src/pc/sim_main.o
+$(BUILD)/pc/bustinballs-sim.exe: $(PC_CORE_OBJ) $(BUILD)/pc/src/pc/sim_main.o
 	$(CC_PC) $^ -o $@
 
 pc-test: $(BUILD)/pc/test_core.exe
 	@echo "== core tests (PC/gcc)"
 	@$<
 
-pc-sim: $(BUILD)/pc/ballbreaker-sim.exe
+pc-sim: $(BUILD)/pc/bustinballs-sim.exe
 
 # Economy balancing: the greedy bot plays whole runs (see src/pc/bot_main.c)
-$(BUILD)/pc/ballbreaker-bot.exe: $(PC_CORE_OBJ) $(BUILD)/pc/src/pc/bot_main.o
+$(BUILD)/pc/bustinballs-bot.exe: $(PC_CORE_OBJ) $(BUILD)/pc/src/pc/bot_main.o
 	$(CC_PC) $^ -o $@
 
-pc-bot: $(BUILD)/pc/ballbreaker-bot.exe
+pc-bot: $(BUILD)/pc/bustinballs-bot.exe
 	@$<
 
 # Level balance: every stage layout's pay and clear times (src/pc/levels_main.c)
 # and the per-level HP/pay scales it writes into src/core/level_balance.c
 # (checked in; regenerated whenever the levels or the core change). The tool
 # measures unscaled levels, so it links its own level_balance stub.
-$(BUILD)/pc/ballbreaker-levels.exe: $(filter-out %/level_balance.o,$(PC_CORE_OBJ)) $(BUILD)/pc/src/pc/levels_main.o
+$(BUILD)/pc/bustinballs-levels.exe: $(filter-out %/level_balance.o,$(PC_CORE_OBJ)) $(BUILD)/pc/src/pc/levels_main.o
 	$(CC_PC) $^ -o $@ -lm
 
-pc-levels: $(BUILD)/pc/ballbreaker-levels.exe
+pc-levels: $(BUILD)/pc/bustinballs-levels.exe
 	@$<
 
-src/core/level_balance.c: $(BUILD)/pc/ballbreaker-levels.exe
+src/core/level_balance.c: $(BUILD)/pc/bustinballs-levels.exe
 	$< -q -o $@
 
 # The same for the test fixture levels.
@@ -165,8 +187,7 @@ $(BUILD)/pc/gen_stage_table.exe: $(filter-out %/stage_table.o,$(PC_CORE_OBJ)) $(
 LEVEL_TXT  := $(sort $(wildcard levels/*.txt))
 LEVEL_LIST := $(BUILD)/levels.list
 LEVELC_DEP := tools/levelc.c src/core/config.h src/core/field.h src/core/level_data.h src/core/bb_types.h
-$(shell mkdir -p $(BUILD) && echo '$(LEVEL_TXT)' > $(LEVEL_LIST).new \
-  && (cmp -s $(LEVEL_LIST).new $(LEVEL_LIST) || cp $(LEVEL_LIST).new $(LEVEL_LIST)); rm -f $(LEVEL_LIST).new)
+$(call write_if_changed,$(LEVEL_LIST),$(LEVEL_TXT))
 
 $(BUILD)/pc/levelc.exe: $(LEVELC_DEP)
 	@mkdir -p $(@D)
@@ -184,6 +205,22 @@ $(BUILD)/pc/level_fixture.o: $(LEVEL_FIXTURE) src/core/*.h
 
 levels: src/core/level_data.c
 
+# Loading-screen image: tools/imgc converts assets/title.png into
+# src/sms/title_image.c/.h (checked in) whenever the PNG or the tool changes.
+# Tiles 268..447 (gfx.h TILE_TITLE_BASE/END): 180 at most.
+IMGC := $(BUILD)/pc/imgc.exe
+$(IMGC): tools/imgc.c third_party/stb/stb_image.h
+	@mkdir -p $(@D)
+	$(CC_PC) $(PC_CFLAGS) -Ithird_party/stb $< -o $@
+
+# One run writes both files, and leaves the header alone (date included) when
+# only the picture changed, not its size; the stamp records the run.
+TITLE_STAMP := $(BUILD)/title_image.stamp
+$(TITLE_STAMP): assets/title.png tools/imgc.c | $(IMGC)
+	$(IMGC) $< src/sms/title_image.c title_image 268 180
+	@touch $@
+src/sms/title_image.c src/sms/title_image.h: $(TITLE_STAMP) ;
+
 stage-table: $(BUILD)/pc/gen_stage_table.exe
 	$< src/core/stage_table.c.tmp && mv src/core/stage_table.c.tmp src/core/stage_table.c
 
@@ -198,10 +235,10 @@ $(BUILD)/pc-calib/calib_main.o: src/pc/calib_main.c src/core/*.h
 	@mkdir -p $(@D)
 	$(CC_PC) $(PC_CFLAGS) -DMAX_BALLS=255u -c $< -o $@
 
-$(BUILD)/pc-calib/ballbreaker-calib.exe: $(CALIB_CORE_OBJ) $(BUILD)/pc-calib/calib_main.o
+$(BUILD)/pc-calib/bustinballs-calib.exe: $(CALIB_CORE_OBJ) $(BUILD)/pc-calib/calib_main.o
 	$(CC_PC) $^ -o $@
 
-pc-calib: $(BUILD)/pc-calib/ballbreaker-calib.exe
+pc-calib: $(BUILD)/pc-calib/bustinballs-calib.exe
 	@$<
 
 # ---- Z80 tests under ucsim ---------------------------------------------
@@ -278,12 +315,9 @@ SMSLIB_FLAGS := -mz80 --max-allocs-per-node 100000 $(SMS_DEFS)
 # Flag stamps: each holds the flags its objects were last compiled with and
 # is rewritten (newer) only when they change, so a flag change rebuilds them.
 SMSLIB_STAMP := $(BUILD)/smslib/flags
-SMS_STAMP := $(BUILD)/sms/flags
-$(SMSLIB_STAMP): FORCE
-	@mkdir -p $(@D); echo '$(SMSLIB_FLAGS)' | cmp -s - $@ || echo '$(SMSLIB_FLAGS)' > $@
-$(SMS_STAMP): FORCE
-	@mkdir -p $(@D); echo '$(SMS_CFLAGS)' | cmp -s - $@ || echo '$(SMS_CFLAGS)' > $@
-FORCE:
+SMS_STAMP := $(SMS_DIR)/flags
+$(call write_if_changed,$(SMSLIB_STAMP),$(SMSLIB_FLAGS))
+$(call write_if_changed,$(SMS_STAMP),$(SMS_CFLAGS))
 
 $(BUILD)/smslib/%.rel: $(SMSLIB_INC)/%.c $(SMSLIB_INC)/SMSlib.h $(SMSLIB_STAMP)
 	@mkdir -p $(@D)
@@ -300,36 +334,40 @@ $(SMSLIB_LIB): $(SMSLIB_OBJ)
 # stays in bank 0. Their public functions are marked BB_BANKED (bb_types.h).
 SMS_BANK1_SRC := src/core/bignum.c src/core/economy.c src/core/field_build.c src/core/levels.c src/core/autoplay.c src/core/seek.c
 SMS_BANK2_SRC := src/core/prestige.c src/sms/flash.c src/sms/menu.c src/sms/tiles.c src/core/save.c src/sms/savegame.c
-SMS_BANK3_SRC := src/core/level_data.c src/core/level_balance.c src/core/stage_table.c
+SMS_BANK3_SRC := src/core/world_setup.c src/core/level_data.c src/core/level_balance.c src/core/stage_table.c src/sms/title.c src/sms/title_image.c
 SMS_BANKED_HDR := $(SMS_BANK1_SRC:.c=.h) $(SMS_BANK2_SRC:.c=.h) $(SMS_BANK3_SRC:.c=.h)
+# only the debug ROM's auto-buy uses the bot
+SMS_DEBUG_ONLY := src/core/autoplay.c
 
-sms_obj = $(patsubst %.c,$(BUILD)/sms/%.rel,$(1))
+sms_obj = $(patsubst %.c,$(SMS_DIR)/%.rel,$(1))
 SMS_FIXED_OBJ := $(call sms_obj,$(filter-out $(SMS_BANK1_SRC) $(SMS_BANK2_SRC) $(SMS_BANK3_SRC),$(CORE_SRC) $(wildcard src/sms/*.c)))
-SMS_BANK1_OBJ := $(call sms_obj,$(SMS_BANK1_SRC))
+SMS_BANK1_OBJ := $(call sms_obj,$(if $(filter 1,$(DEBUG)),$(SMS_BANK1_SRC),$(filter-out $(SMS_DEBUG_ONLY),$(SMS_BANK1_SRC))))
 SMS_BANK2_OBJ := $(call sms_obj,$(SMS_BANK2_SRC))
 SMS_BANK3_OBJ := $(call sms_obj,$(SMS_BANK3_SRC))
 $(SMS_BANK1_OBJ): SMS_SEG := --codeseg BANK1
 $(SMS_BANK2_OBJ): SMS_SEG := --codeseg BANK2
 $(SMS_BANK3_OBJ): SMS_SEG := --codeseg BANK3
 
-$(BUILD)/sms/%.rel: %.c src/core/*.h src/sms/*.h $(SMS_STAMP)
+$(SMS_DIR)/%.rel: %.c src/core/*.h src/sms/*.h $(SMS_STAMP)
 	@mkdir -p $(@D)
 	$(SDCC) $(SMS_CFLAGS) -DBB_SMS_BANKED $(SMS_SEG) -c $< -o $@
 
 # crt0 first, banked modules last in ascending bank order (devkitSMS README)
-$(BUILD)/sms/ballbreaker.ihx: $(SMS_FIXED_OBJ) $(SMS_BANK1_OBJ) $(SMS_BANK2_OBJ) $(SMS_BANK3_OBJ) $(SMSLIB_LIB)
+$(SMS_DIR)/bustinballs.ihx: $(SMS_FIXED_OBJ) $(SMS_BANK1_OBJ) $(SMS_BANK2_OBJ) $(SMS_BANK3_OBJ) $(SMSLIB_LIB)
 	$(SDCC) -mz80 --no-std-crt0 --data-loc 0xC000 -Wl-b_BANK1=0x14000 -Wl-b_BANK2=0x24000 -Wl-b_BANK3=0x34000 -o $@ \
 	  $(CRT0_SMS) $(SMS_FIXED_OBJ) $(SMSLIB_LIB) $(SMS_BANK1_OBJ) $(SMS_BANK2_OBJ) $(SMS_BANK3_OBJ)
-	@sh tools/check-map.sh $(BUILD)/sms/ballbreaker.map banked
+	@sh tools/check-map.sh $(SMS_DIR)/bustinballs.map banked
 
-$(BUILD)/sms/ballbreaker.sms: $(BUILD)/sms/ballbreaker.ihx
+$(SMS_DIR)/bustinballs.sms: $(SMS_DIR)/bustinballs.ihx
 	$(MAKESMS) $< $@
 
-sms: $(BUILD)/sms/ballbreaker.sms
+sms: $(SMS_DIR)/bustinballs.sms
 
 run: sms
 	@case "$(TV)" in ntsc|pal) ;; *) echo "TV must be ntsc or pal" >&2; exit 1;; esac
-	"$(EMULICIOUS)" -set SMSPAL=$(if $(filter pal,$(TV)),true,false) "$(abspath $(BUILD)/sms/ballbreaker.sms)" &
+	"$(EMULICIOUS)" -set SMSPAL=$(if $(filter pal,$(TV)),true,false) "$(abspath $(SMS_DIR)/bustinballs.sms)" &
 
+# Keeps the *.sav files: Emulicious stores the game's save next to the ROM.
 clean:
-	rm -rf $(BUILD)
+	-/usr/bin/find $(BUILD) -type f ! -name '*.sav' -delete 2>/dev/null
+	-/usr/bin/find $(BUILD) -depth -type d -empty -delete 2>/dev/null

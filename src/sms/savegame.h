@@ -18,12 +18,14 @@ uint8_t savegame_load(void) BB_BANKED;
 /* Saves the game to the older slot. between: saved in the shop after a
    prestige, with no run going. Does nothing after a debug erase/corrupt. */
 void savegame_write(bool between) BB_BANKED;
+#ifdef BB_DEBUG                    /* the debug ROM's DEBUG page */
 /* Debug: damage the newest slot (the next boot falls back to the other).
    Saving stops until reset, so the damage is still there at the next boot. */
 void savegame_corrupt_newest(void) BB_BANKED;
 /* Debug: erase both slots (the next boot starts a new game). Saving stops
    until reset. */
 void savegame_erase(void) BB_BANKED;
+#endif
 
 /* Options page RESET GAME: erases both slots (not the options) and keeps
    saving; the caller starts the new game. */

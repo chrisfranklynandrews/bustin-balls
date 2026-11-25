@@ -1,5 +1,5 @@
 /*
- * ballbreaker-calib - checks the hidden-ball model against full simulation.
+ * bustinballs-calib - checks the hidden-ball model against full simulation.
  *
  * Built with -DMAX_BALLS=255 so the same core can simulate every owned ball.
  * For each scenario it runs the same layout twice:
@@ -7,7 +7,7 @@
  *   POOL : pool_cap 12  - 12 real balls, the rest as hidden hits (as on SMS)
  * and compares total hits and stages cleared. Several seeds are averaged.
  *
- * Usage: ballbreaker-calib [-t seconds] [-n seeds]
+ * Usage: bustinballs-calib [-t seconds] [-n seeds]
  */
 #include <stdio.h>
 #include <stdlib.h>

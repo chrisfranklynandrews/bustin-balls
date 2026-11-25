@@ -14,7 +14,7 @@
  * same value as recomputing from scratch (e.g. after loading a save).
  *
  * All tunable numbers live in economy.c's tables (placeholders, tuned with
- * the autoplay bot: `ballbreaker-bot`).
+ * the autoplay bot: `bustinballs-bot`).
  */
 #ifndef BB_ECONOMY_H
 #define BB_ECONOMY_H

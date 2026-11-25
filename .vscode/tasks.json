@@ -32,6 +32,13 @@
             "problemMatcher": ["$gcc"]
         },
         {
+            "label": "run debug ROM in Emulicious",
+            "type": "process",
+            "command": "make",
+            "args": ["-j8", "run", "DEBUG=1"],
+            "problemMatcher": ["$gcc"]
+        },
+        {
             "label": "clean",
             "type": "process",
             "command": "make",
