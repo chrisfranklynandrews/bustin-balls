@@ -293,7 +293,7 @@ Battery-backed cartridge SRAM (supported by emulators as `.srm`/`.sav`). Persist
 - **Version:** a different format version counts as invalid (a new game). Only layout changes need a new version now (currently 4). Decided for development: no migration from older versions (review suggestion declined: only test saves exist). A release would need migration from then on.
 - **Options** (sound on/off, volume, screen flashes) live in their own 5-byte SRAM block after the two slots ('O', 'P', flags, volume, check byte), written when changed. Separate from the saves, so RESET GAME and a new save format keep them; bad or missing data means the defaults (sound on, HIGH).
 - **RESET GAME** (OPTIONS page, user request): erases both slots, starts a new game from nothing and saves it straight away; the options stay. Unlike the debug ERASE SAVES, saving carries on.
-- **Debug page:** +100 PP (for testing head starts and the prestige shop), SAVE NOW, CORRUPT SAVE (damages the newest slot; the next boot falls back to the other) and ERASE SAVES. After corrupt or erase, saving stops until reset (the item shows RESET), or the next save would undo it.
+- **Debug page** (debug ROM only): +100 PP (for testing head starts and the prestige shop), SAVE NOW, CORRUPT SAVE (damages the newest slot; the next boot falls back to the other) and ERASE SAVES. After corrupt or erase, saving stops until reset (the item shows RESET), or the next save would undo it.
 
 ---
 
@@ -343,18 +343,23 @@ SDCC `__banked` code, following the devkitSMS layout. Only **bank 0 (0x0000–0x
 
 | ROM bank | Contents (Makefile `SMS_BANK*_SRC`) | Used / free |
 |---|---|---|
-| 0 (fixed) | crt0, SMSlib, simulation (`world`, `field`, `rng`), main loop, `gfx`, `text`, `panel`, `sound` | 746 bytes free |
-| 1 | `bignum`, `economy`, `field_build`, `levels`, `autoplay`, `seek` | 1.5KB free (SEGA/SDSC headers sit just below 0x8000) |
-| 2 | `prestige`, `flash`, `menu`, `tiles`, `save`, `savegame` | 1.1KB free |
-| 3 | `level_data`, `level_balance`, `stage_table` (data, read rarely) | 11.6KB free |
+| ROM bank | Contents (Makefile `SMS_BANK*_SRC`) | Free: release / debug ROM |
+|---|---|---|
+| 0 (fixed) | crt0, SMSlib, the per-tick simulation (`world`, `field`, `rng`), main loop, `gfx`, `text`, `panel`, `sound` | 3.7KB / 3.5KB |
+| 1 | `bignum`, `economy`, `field_build`, `levels`, `seek`; `autoplay` in the debug ROM only | 2.5KB / 1.4KB (SEGA/SDSC headers sit just below 0x8000) |
+| 2 | `prestige`, `flash`, `menu`, `tiles`, `save`, `savegame` | 2.2KB / 1.0KB |
+| 3 | `world_setup` (world code that runs when something changes, not per tick), `level_data`, `level_balance`, `stage_table`, `title`, `title_image` | 6.4KB |
 
-Free space as of Phase 9 (the build prints it: `Info: [bank0 ...]`). The stage table moved from bank 2 to bank 3 to make room for the glossary and the loading screen.
+Free space as of Phase 10 (the build prints it: `Info: [bank0 ...]`). History: the stage table moved from bank 2 to bank 3 in Phase 9 for the glossary and the loading screen. In Phase 10 bank 0 was down to 362 bytes; `world.c` was split, and its setup half (`world_init`, `world_new_stage`, ball pool and rebalance, speed/damage/owned setters, `world_checksum`) moved to bank 3 as `world_setup.c`, which freed about 3.4KB. `world_step`, its helpers and `world_set_velocity` stay in bank 0.
 
 - **Rule:** every public function of a banked module carries `BB_BANKED` in its header and definition. It expands to `__banked` only in the SMS build, so the PC and Z80 test builds are unchanged. `make lint` fails if a banked header has a prototype without it.
 - **Rule:** per-frame hot code stays in bank 0. A banked call costs a trampoline (a few hundred T-states), which is fine for the economy (5 times a second), purchases and menus, but not per ball or per brick.
 - **Rule:** a banked module may pass pointers to its own constant data (strings, tables) only to bank-0 functions. A call into a *different* bank pages the caller's data out.
 - `tools/check-map.sh map banked` fails the build if bank 0 goes past 0x4000 or a code bank overflows. The linker doesn't warn about either.
-- Bank 0 is the tight one. The next candidates to move out are `gfx_init` (runs once) and the rarely-used parts of `panel`.
+- Bank 0 was the tight one until Phase 10 (see above). Further candidates if it fills again: the rarely-used parts of `panel`, and `game_redraw_field`'s helpers.
+
+### Debug ROM — Decided (Phase 10)
+The DEBUG page doesn't ship. `make sms` / `make run` build the release ROM (`build/sms/bustinballs.sms`); `make sms DEBUG=1` / `make run DEBUG=1` build the debug ROM (`build/sms-debug/bustinballs.sms`, `-DBB_DEBUG`) with the DEBUG page: auto-buy (the greedy bot, `autoplay.c`, linked only here), profiler, NEXT STAGE, free balls, cash, diamonds, PP, the save tests and the info rows (real/owned balls, TV system). The two builds keep separate objects, so switching rebuilds nothing, and separate saves (Emulicious keeps each next to its ROM); the save format is the same, so a `.sav` can be copied across. The release ROM saves about 1.1KB in bank 1 and 1.2KB in bank 2.
 
 ### Sound — Decided (Phase 9, `src/sms/sound.c`)
 

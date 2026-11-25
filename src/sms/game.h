@@ -11,14 +11,18 @@
 extern World w;
 extern Run   run;
 extern Meta  meta;
-extern bool  profiler;      /* debug: CPU profiler colour bands */
-extern bool  autobuy;       /* debug: the greedy bot buys for you */
+#ifdef BB_DEBUG                    /* the debug ROM (make DEBUG=1) */
+extern bool  profiler;      /* CPU profiler colour bands */
+extern bool  autobuy;       /* the greedy bot buys for you */
+#endif
 extern bool  tv_pal;        /* 50 Hz machine (SMS_VDPType at boot) */
 extern uint8_t frame_hz;    /* 60 NTSC, 50 PAL */
 
 uint16_t game_owned_total(void);
+#ifdef BB_DEBUG
 /* Debug cheat: n free balls, cycling through the unlocked types. */
 void     game_add_free_balls(uint8_t n);
+#endif
 /* Redraw the whole playfield over the next frames (after a menu). */
 void     game_redraw_field(void);
 

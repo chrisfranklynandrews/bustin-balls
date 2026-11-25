@@ -134,7 +134,8 @@ Not needed: the SMS build runs fast enough in Emulicious to play and judge the g
 - Verify NTSC timing (played in NTSC in Emulicious throughout so far), test in more than one emulator, write the README/manual, release the ROM.
 - ✅ PAL (design.md §5 "PAL"): the region is detected at boot and timing steps by 50 or 60 frames per second: same game speed, autosave interval, buy repeat, brick redraw rate and sound effect lengths. The DEBUG page shows the TV system. User-tested in NTSC and PAL (`make run TV=pal`).
 - ✅ Diamond and stage-clear sounds made distinct (twinkle vs fanfare), and the DIA label blinks when a diamond is collected (user request, design.md §7 "Sound"). Approved by the user.
-- Decide whether the DEBUG page ships (hide it, or build it only into debug ROMs).
+- ✅ DEBUG page only in the debug ROM (`make sms DEBUG=1`, `make run DEBUG=1`; design.md §7 "Debug ROM"). The release ROM leaves out the page, profiler, auto-buy and the bot.
+- ✅ Bank 0 room: `world.c` split, its setup half moved to bank 3 (`world_setup.c`): bank 0 free went from 362 bytes to about 3.7KB (design.md §7 "ROM layout").
 
 ## Later — Amiga 1200
 - Compile the core with a 68k toolchain; build the AGA renderer.

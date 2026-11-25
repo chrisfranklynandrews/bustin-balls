@@ -29,18 +29,29 @@
 #define SLOT_BALANCE 7u
 #define STAR_LIMIT 255u
 
-enum { PG_PRESTIGE = 0, PG_UPGRADES, PG_DIAMONDS, PG_OPTIONS, PG_GLOSSARY, PG_DEBUG, PAGES };
+enum { PG_PRESTIGE = 0, PG_UPGRADES, PG_DIAMONDS, PG_OPTIONS, PG_GLOSSARY,
+#ifdef BB_DEBUG                         /* the debug ROM only (make DEBUG=1) */
+       PG_DEBUG,
+#endif
+       PAGES };
 enum { OPT_SOUND = 0, OPT_VOLUME, OPT_FLASHES, OPT_RESET, OPT_ITEMS };
 /* Options page rows under the items: the RESET GAME confirmation. */
 #define ROW_OPT_INFO (ROW_ITEMS + OPT_ITEMS + 1u)
+#ifdef BB_DEBUG
 enum { DBG_AUTOBUY = 0, DBG_PROFILER, DBG_NEXT, DBG_BALLS, DBG_CASH, DBG_DIAMONDS, DBG_PP,
        DBG_SAVE, DBG_CORRUPT, DBG_ERASE, DBG_ITEMS };
 static uint8_t dbg_done = 0xFFu;    /* save item last used, marked DONE */
 /* Debug page info rows, below the items. */
 #define ROW_DBG_INFO (ROW_ITEMS + DBG_ITEMS + 1u)
+#endif
 
+#ifdef BB_DEBUG
 static const char * const page_title[PAGES] = { "PRESTIGE", "UPGRADES", "DIAMONDS", "OPTIONS", "GLOSSARY", "DEBUG" };
 static const uint8_t page_items[PAGES] = { 1u, PU_COUNT, BALL_TYPES, OPT_ITEMS, 1u, DBG_ITEMS };
+#else
+static const char * const page_title[PAGES] = { "PRESTIGE", "UPGRADES", "DIAMONDS", "OPTIONS", "GLOSSARY" };
+static const uint8_t page_items[PAGES] = { 1u, PU_COUNT, BALL_TYPES, OPT_ITEMS, 1u };
+#endif
 static const char * const volume_name[SOUND_LEVELS] = { "LOW", "MED", "HIGH" };
 
 static const char * const pu_name[PU_COUNT] = {
@@ -358,6 +369,7 @@ static void reset_game(void)
     menu_close();                           /* saves the new game, redraws */
 }
 
+#ifdef BB_DEBUG
 /* Debug: +100 to a fixed-point economy value (cash, diamonds or PP). */
 static void debug_add(BigNum *v)
 {
@@ -429,6 +441,7 @@ static void row_debug(uint8_t y)
         break;
     }
 }
+#endif
 
 static void draw_menu_row(uint8_t y)
 {
@@ -440,7 +453,7 @@ static void draw_menu_row(uint8_t y)
         else if (page == PG_GLOSSARY) rb_text(0, "       2:CLOSE  <>:PAGE", TEXT_DIM);
         else rb_text(0, page >= PG_OPTIONS ? "1:OK   2:CLOSE  <>:PAGE" : "1:BUY  2:CLOSE  <>:PAGE", TEXT_DIM);
     } else if (y == ROW_BALANCE) {
-        static const char * const label[PAGES] = { "PP", "PP", "DIAMONDS", "", "", "" };
+        static const char * const label[] = { "PP", "PP", "DIAMONDS", "", "", "" };   /* by page */
         rb_text(1, label[page], TEXT_NORMAL);
         if (slot_ok & BIT(SLOT_BALANCE)) rb_right(VAL_X, VAL_W, slot_str[SLOT_BALANCE], TEXT_NORMAL);
     } else {
@@ -450,7 +463,9 @@ static void draw_menu_row(uint8_t y)
         case PG_DIAMONDS: row_diamonds(y); break;
         case PG_OPTIONS:  row_options(y); break;
         case PG_GLOSSARY: row_glossary(y); break;
+#ifdef BB_DEBUG
         default:          row_debug(y); break;
+#endif
         }
     }
     SMS_loadTileMap(0, y, rowbuf, sizeof(rowbuf));
@@ -581,6 +596,7 @@ static void activate(void)
         sound_play(SFX_MOVE);                   /* at the new setting */
         rows_dirty |= (uint32_t)1u << (ROW_ITEMS + cursor);
         return;
+#ifdef BB_DEBUG
     default:
         sound_play(SFX_MOVE);
         if (cursor == DBG_AUTOBUY) autobuy = !autobuy;
@@ -616,6 +632,7 @@ static void activate(void)
         }
         rows_dirty |= (uint32_t)1u << (ROW_ITEMS + cursor);
         return;
+#endif
     }
 }
 
@@ -630,9 +647,12 @@ static void refresh_live(void)
         }
     } else if (page == PG_DIAMONDS) {
         slot_stale |= BIT(SLOT_BALANCE);            /* diamonds bank during the run */
-    } else if (page == PG_DEBUG) {
+    }
+#ifdef BB_DEBUG
+    else if (page == PG_DEBUG) {
         rows_dirty |= (uint32_t)3u << ROW_DBG_INFO;
     }
+#endif
 }
 
 void menu_frame(uint16_t pressed) BB_BANKED

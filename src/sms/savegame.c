@@ -59,6 +59,7 @@ void savegame_write(bool between) BB_BANKED
     next_slot ^= 1u;
 }
 
+#ifdef BB_DEBUG
 void savegame_corrupt_newest(void) BB_BANKED
 {
     if (!have_save) return;
@@ -67,6 +68,7 @@ void savegame_corrupt_newest(void) BB_BANKED
     SMS_disableSRAM();
     held = true;                /* or the next save would repair it */
 }
+#endif
 
 void savegame_reset(void) BB_BANKED
 {
@@ -113,8 +115,10 @@ void options_save(void) BB_BANKED
     SMS_disableSRAM();
 }
 
+#ifdef BB_DEBUG
 void savegame_erase(void) BB_BANKED
 {
     savegame_reset();
     held = true;                /* or the next save would bring it back */
 }
+#endif
