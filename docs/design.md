@@ -2,7 +2,7 @@
 
 Working title. A single-player incremental ("idle") brick-breaker for retro hardware, inspired by the genre of modern idle ball-breaker games but redesigned around 8/16-bit constraints.
 
-- **Primary target:** Sega Master System. **NTSC (60 Hz) is the reference** for timing and frame budgets everywhere, so behaviour is consistent. PAL frames are longer, so the frame budget has spare time there, but the game must still detect PAL and step by 50 Hz (not done yet: see §5 and Phase 10). Runs in emulators; real hardware not required.
+- **Primary target:** Sega Master System. **NTSC (60 Hz) is the reference** for timing and frame budgets everywhere, so behaviour is consistent. PAL is detected at boot and keeps the same game speed (§5). Runs in emulators; real hardware not required.
 - **Later target:** Amiga 1200 (AGA). No Amiga work until the game is proven on SMS.
 - **Dev target:** PC (Windows), for tests, simulation and balancing.
 
@@ -264,7 +264,14 @@ SDCC 4.5.24 #16497 miscompiles `x <<= 8` on a `uint32_t` stored on the stack: it
 
 ## 5. Time & idling
 
-- **Simulation time is separate from display refresh.** Balls move in units per second, not per frame. **NTSC is the reference** — Decided: frame budgets are NTSC's **16.67 ms (about 59,700 T)**, and PAL has spare time per frame. **Not yet true on PAL:** the SMS loop counts frames as 60 per second (`FRAME_HZ` in `src/sms/main.c`) for the simulation tick rate, autosave timer, HUD and menu refresh, so on a 50 Hz machine the game runs at about 83% speed (music tempo probably too). Fix planned for Phase 10: detect the region at boot and use 50 or 60.
+- **Simulation time is separate from display refresh.** Balls move in units per second, not per frame. **NTSC is the reference** — Decided: frame budgets are NTSC's **16.67 ms (about 59,700 T)**, and PAL has spare time per frame.
+- **PAL — Built (Phase 10):** SMSlib measures the VDP frame at boot (`SMS_VDPType`, enabled with `-DVDPTYPE_DETECTION` for SMSlib and our code), and `frame_hz` (60 or 50, `src/sms/main.c`) replaces the fixed 60. Anything it can't identify stays NTSC. What follows from it:
+  - **Simulation:** the same 50 ticks per second. NTSC runs 5 ticks in 6 frames; PAL one per frame. Game speed, stage times and the economy are identical.
+  - **Autosave** counts seconds × `frame_hz`, the Button 1 buy repeat is set per system (about 1/3 s, then 6 a second), and the brick redraw budget is 10 a frame on PAL against 8 on NTSC: the same 480 a second, since bricks change at the same rate. HUD refresh (every 20 frames) and menu refresh (every 30) stay in frames: 3 and 2 per second on NTSC, 2.5 and 1.67 on PAL.
+  - **Spare frames:** NTSC does the HUD update and the fallback autosave on the frame with no tick (1 in 6). PAL has no such frame, but every PAL frame is about 11,000 T longer than NTSC's (70,900 T at 3.55 MHz / 50), with the same tick inside it, so PAL does them on any frame. A HUD update that formats a big number can still overrun a frame there; the cost is one dropped frame (1/50 s of game time) when it happens, at high ball counts only. To check with the profiler.
+  - **Sound:** effect steps are in 60 Hz frames. On PAL the VBlank player takes an extra step every 5th frame (6 steps per 5 frames), so effects keep their length. Every effect step must be at least 2 frames, or the catch-up could skip it. Pitch is about 0.9% flat on PAL (the PSG clock is 3.547 MHz, not 3.580), which nobody will hear.
+  - **Visual effects** (hit flash 3 frames, debris, prestige flash) stay in frames, so they last 20% longer on PAL. Not worth converting.
+  - The DEBUG page shows the detected TV system. `make run TV=pal` starts Emulicious in PAL.
 - **No offline progress** — Decided. The SMS has no real-time clock, so it can't know how long it was switched off. Idling happens only while it's running. (The Amiga could do offline progress later, but it isn't a requirement.)
 
 ---
@@ -351,7 +358,7 @@ Free space as of Phase 9 (the build prints it: `Info: [bank0 ...]`). The stage t
 - **Runs in the VBlank interrupt** (`SMS_setFrameInterruptHandler`), so sound keeps going while the main loop is busy (a save blocks it for about 4 frames). The game only posts a one-byte request per channel; only the interrupt writes to the PSG. The player and its tables are in bank 0, because the interrupt can fire with any code bank mapped (410 bytes of code). Requests are posted inside `__critical`, which needs SDCC's `--nmos-z80` (Makefile `SMS_CFLAGS`): on the SMS's NMOS Z80, `ld a,i` reports interrupts off if an interrupt lands on it, so the plain `__critical` exit skipped `ei` and the game froze in `SMS_waitForVBlank` (found at stage 37 in Phase 9 play; Emulicious emulates the chip bug).
 - **Channels:** tone 0 brick hits, tone 1 cash/diamond bricks, tone 2 interface (move, buy, sell, deny, stage clear, prestige), noise for breaks, so a brick never cuts off a purchase. Within a channel a higher-priority effect replaces a lower one; equal priority restarts.
 - **Options:** SOUND ON/OFF and VOLUME LOW/MED/HIGH on the OPTIONS page (attenuation +6/+3/+0 added to every effect, about -12/-6/0 dB), saved in SRAM apart from the game (§6).
-- **Effects:** hit (short tick on a new crack or poisoning), break (noise burst), cash (two-note coin), diamond (four-note sparkle), stage clear (rising arpeggio), buy (up sweep), sell (down sweep), deny (two low buzzes, only on a fresh press, not held repeats), move (quiet tick on cursor moves), prestige (two-octave arpeggio). Accepted by the user for now; tuning may follow longer play.
+- **Effects:** hit (short tick on a new crack or poisoning), break (noise burst), cash (two-note coin), diamond (high four-note twinkle, every note fading fast, with the DIA label blinking 3 times in the panel), stage clear (slower, lower fanfare "ta-ta-taaa", about 0.7 s), buy (up sweep), sell (down sweep), deny (two low buzzes, only on a fresh press, not held repeats), move (quiet tick on cursor moves), prestige (two-octave arpeggio). Accepted by the user for now; tuning may follow longer play. Changed in Phase 10 (user): diamond and stage clear used to be the same rising C-E-G-C arpeggio an octave apart, and were hard to tell apart or connect to anything; a diamond also had nothing on screen besides the DIA count.
 - **Bank 0 room:** to fit the player, the field-building code (`field_build.c`) moved to bank 1 and `hp_units_per_hit` to economy.c; both run only when a stage loads or prices change.
 
 ### Screen flashes — Decided (Phase 9, `src/sms/flash.c`)

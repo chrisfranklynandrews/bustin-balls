@@ -29,8 +29,10 @@ enum {
     SFX_COUNT
 };
 
-/* Silences the PSG and hooks the player to the VBlank interrupt. */
-void sound_init(void);
+/* Silences the PSG and hooks the player to the VBlank interrupt. Step
+   lengths are in 60 Hz frames; on PAL (pal) the player catches up with an
+   extra step every 5th frame, so effects keep their length. */
+void sound_init(bool pal);
 /* Asks for an effect; it starts at the next VBlank unless its channel is
    playing something of higher priority. Safe to call any time. */
 void sound_play(uint8_t sfx);

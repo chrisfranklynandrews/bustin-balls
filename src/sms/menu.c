@@ -421,6 +421,10 @@ static void row_debug(uint8_t y)
         rb_text(1, "OWNED BALLS", TEXT_NORMAL);
         rb_u16_right(PRICE_X, PRICE_W, game_owned_total(), TEXT_NORMAL);
         break;
+    case ROW_DBG_INFO + 2u:                 /* detected at boot */
+        rb_text(1, "TV SYSTEM", TEXT_NORMAL);
+        rb_right(PRICE_X, PRICE_W, tv_pal ? "PAL" : "NTSC", TEXT_NORMAL);
+        break;
     default:
         break;
     }
