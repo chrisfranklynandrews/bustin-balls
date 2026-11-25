@@ -4,7 +4,7 @@ Incremental brick-breaker for Sega Master System (later Amiga). Read `docs/desig
 
 ## Build & test
 - `make -j8 test` must pass before calling work done: it runs lint, gcc tests and the same tests on emulated Z80 (ucsim_z80).
-- `make -j8 sms` builds `build/sms/bustinballs.sms`. `make run` opens it in Emulicious (path in `local.mk`), NTSC by default, `TV=pal` for PAL.
+- `make -j8 sms` builds `build/sms/bustinballs.sms`. `make run` opens it in Emulicious (path in `local.mk`), NTSC by default, `TV=pal` for PAL. `DEBUG=1` builds/runs the debug ROM (DEBUG page; `BB_DEBUG`) in `build/sms-debug/`; debug-only SMS code goes under `#ifdef BB_DEBUG`.
 - Tools: MSYS2 make/gcc (`C:\msys64`), SDCC 4.6.0 (`C:\Program Files\SDCC\bin`). When calling MSYS2 make from Git Bash, `TMP` can arrive empty; the Makefile falls back to `build/tmp`.
 - The Makefile runs in the user's MSYS2 shell, which lacks some tools Git Bash has (no `cmp`/`diff`). Use make functions (`write_if_changed`) or tools in `C:\msys64\usr\bin`, and test builds from PowerShell. A no-op `make sms` must compile nothing.
 - `make clean` keeps `build/**/*.sav` (Emulicious saves next to the ROM).
@@ -26,4 +26,4 @@ Incremental brick-breaker for Sega Master System (later Amiga). Read `docs/desig
 - NTSC is the reference platform: frame budget 16.67 ms (about 59,700 T). Real-ball pool is 12 (`MAX_BALLS`).
 - No hand-written Z80 assembly until the game design settles (user decision).
 - Keep `--nmos-z80` in `SMS_CFLAGS`: without it `__critical` can leave interrupts off for good (NMOS `ld a,i` bug) and the game freezes waiting for VBlank.
-- ROM banking (design.md §7 "ROM layout"): only bank 0 (16KB) is always mapped. Modules listed in the Makefile's `SMS_BANK*_SRC` are banked; their public functions need `BB_BANKED` in header and definition (lint checks headers). Keep per-frame code in bank 0, which is nearly full; put new rarely-run code in a bank. `check-map.sh banked` guards the limits.
+- ROM banking (design.md §7 "ROM layout"): only bank 0 (16KB) is always mapped. Modules listed in the Makefile's `SMS_BANK*_SRC` are banked; their public functions need `BB_BANKED` in header and definition (lint checks headers). Keep per-frame code in bank 0 (about 3.7KB free since the Phase 10 `world_setup.c` split); put new rarely-run code in a bank. `check-map.sh banked` guards the limits.

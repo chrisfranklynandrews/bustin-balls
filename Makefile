@@ -9,6 +9,8 @@
 #   make sms        - build the Master System ROM (build/sms/bustinballs.sms)
 #   make run        - build the ROM and open it in Emulicious (NTSC;
 #                     `make run TV=pal` for PAL)
+#   DEBUG=1         - with sms/run: the debug ROM (DEBUG page: profiler,
+#                     auto-buy, cheats, save tests) in build/sms-debug
 #   make clean
 #
 # Machine-specific settings (e.g. EMULICIOUS path) go in local.mk (git-ignored).
@@ -63,6 +65,16 @@ Z80_CFLAGS := -mz80 --std-c11 $(INC)
 # (SMS_VDPType).
 SMS_DEFS := -DVDPTYPE_DETECTION
 SMS_CFLAGS := $(Z80_CFLAGS) -I$(SMSLIB_INC) -Isrc/sms --peep-file $(PEEP_RULES) --nmos-z80 $(SMS_DEFS)
+
+# DEBUG=1 builds the debug ROM (BB_DEBUG: the DEBUG page, profiler, auto-buy,
+# cheats) apart from the release ROM, so switching never mixes objects and
+# each keeps its own save. SMSlib is the same for both.
+ifeq ($(DEBUG),1)
+SMS_CFLAGS += -DBB_DEBUG
+SMS_DIR := $(BUILD)/sms-debug
+else
+SMS_DIR := $(BUILD)/sms
+endif
 
 # A recipe that fails (e.g. check-map) must not leave its target behind,
 # or the next make treats the broken file as up to date.
@@ -303,7 +315,7 @@ SMSLIB_FLAGS := -mz80 --max-allocs-per-node 100000 $(SMS_DEFS)
 # Flag stamps: each holds the flags its objects were last compiled with and
 # is rewritten (newer) only when they change, so a flag change rebuilds them.
 SMSLIB_STAMP := $(BUILD)/smslib/flags
-SMS_STAMP := $(BUILD)/sms/flags
+SMS_STAMP := $(SMS_DIR)/flags
 $(call write_if_changed,$(SMSLIB_STAMP),$(SMSLIB_FLAGS))
 $(call write_if_changed,$(SMS_STAMP),$(SMS_CFLAGS))
 
@@ -322,36 +334,38 @@ $(SMSLIB_LIB): $(SMSLIB_OBJ)
 # stays in bank 0. Their public functions are marked BB_BANKED (bb_types.h).
 SMS_BANK1_SRC := src/core/bignum.c src/core/economy.c src/core/field_build.c src/core/levels.c src/core/autoplay.c src/core/seek.c
 SMS_BANK2_SRC := src/core/prestige.c src/sms/flash.c src/sms/menu.c src/sms/tiles.c src/core/save.c src/sms/savegame.c
-SMS_BANK3_SRC := src/core/level_data.c src/core/level_balance.c src/core/stage_table.c src/sms/title.c src/sms/title_image.c
+SMS_BANK3_SRC := src/core/world_setup.c src/core/level_data.c src/core/level_balance.c src/core/stage_table.c src/sms/title.c src/sms/title_image.c
 SMS_BANKED_HDR := $(SMS_BANK1_SRC:.c=.h) $(SMS_BANK2_SRC:.c=.h) $(SMS_BANK3_SRC:.c=.h)
+# only the debug ROM's auto-buy uses the bot
+SMS_DEBUG_ONLY := src/core/autoplay.c
 
-sms_obj = $(patsubst %.c,$(BUILD)/sms/%.rel,$(1))
+sms_obj = $(patsubst %.c,$(SMS_DIR)/%.rel,$(1))
 SMS_FIXED_OBJ := $(call sms_obj,$(filter-out $(SMS_BANK1_SRC) $(SMS_BANK2_SRC) $(SMS_BANK3_SRC),$(CORE_SRC) $(wildcard src/sms/*.c)))
-SMS_BANK1_OBJ := $(call sms_obj,$(SMS_BANK1_SRC))
+SMS_BANK1_OBJ := $(call sms_obj,$(if $(filter 1,$(DEBUG)),$(SMS_BANK1_SRC),$(filter-out $(SMS_DEBUG_ONLY),$(SMS_BANK1_SRC))))
 SMS_BANK2_OBJ := $(call sms_obj,$(SMS_BANK2_SRC))
 SMS_BANK3_OBJ := $(call sms_obj,$(SMS_BANK3_SRC))
 $(SMS_BANK1_OBJ): SMS_SEG := --codeseg BANK1
 $(SMS_BANK2_OBJ): SMS_SEG := --codeseg BANK2
 $(SMS_BANK3_OBJ): SMS_SEG := --codeseg BANK3
 
-$(BUILD)/sms/%.rel: %.c src/core/*.h src/sms/*.h $(SMS_STAMP)
+$(SMS_DIR)/%.rel: %.c src/core/*.h src/sms/*.h $(SMS_STAMP)
 	@mkdir -p $(@D)
 	$(SDCC) $(SMS_CFLAGS) -DBB_SMS_BANKED $(SMS_SEG) -c $< -o $@
 
 # crt0 first, banked modules last in ascending bank order (devkitSMS README)
-$(BUILD)/sms/bustinballs.ihx: $(SMS_FIXED_OBJ) $(SMS_BANK1_OBJ) $(SMS_BANK2_OBJ) $(SMS_BANK3_OBJ) $(SMSLIB_LIB)
+$(SMS_DIR)/bustinballs.ihx: $(SMS_FIXED_OBJ) $(SMS_BANK1_OBJ) $(SMS_BANK2_OBJ) $(SMS_BANK3_OBJ) $(SMSLIB_LIB)
 	$(SDCC) -mz80 --no-std-crt0 --data-loc 0xC000 -Wl-b_BANK1=0x14000 -Wl-b_BANK2=0x24000 -Wl-b_BANK3=0x34000 -o $@ \
 	  $(CRT0_SMS) $(SMS_FIXED_OBJ) $(SMSLIB_LIB) $(SMS_BANK1_OBJ) $(SMS_BANK2_OBJ) $(SMS_BANK3_OBJ)
-	@sh tools/check-map.sh $(BUILD)/sms/bustinballs.map banked
+	@sh tools/check-map.sh $(SMS_DIR)/bustinballs.map banked
 
-$(BUILD)/sms/bustinballs.sms: $(BUILD)/sms/bustinballs.ihx
+$(SMS_DIR)/bustinballs.sms: $(SMS_DIR)/bustinballs.ihx
 	$(MAKESMS) $< $@
 
-sms: $(BUILD)/sms/bustinballs.sms
+sms: $(SMS_DIR)/bustinballs.sms
 
 run: sms
 	@case "$(TV)" in ntsc|pal) ;; *) echo "TV must be ntsc or pal" >&2; exit 1;; esac
-	"$(EMULICIOUS)" -set SMSPAL=$(if $(filter pal,$(TV)),true,false) "$(abspath $(BUILD)/sms/bustinballs.sms)" &
+	"$(EMULICIOUS)" -set SMSPAL=$(if $(filter pal,$(TV)),true,false) "$(abspath $(SMS_DIR)/bustinballs.sms)" &
 
 # Keeps the *.sav files: Emulicious stores the game's save next to the ROM.
 clean:
