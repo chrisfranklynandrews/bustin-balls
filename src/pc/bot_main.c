@@ -1,14 +1,14 @@
 /*
- * ballbreaker-bot - plays the game with the greedy autoplay, for tuning the
+ * bustinballs-bot - plays the game with the greedy autoplay, for tuning the
  * tables in src/core/economy.c and src/core/prestige.c.
  *
- *   ballbreaker-bot [-r runs] [-s seed] [-m max_minutes_per_run]
+ *   bustinballs-bot [-r runs] [-s seed] [-m max_minutes_per_run]
  *       Plays `runs` runs back to back from a fresh save. Prestiges when the
  *       PP earned per minute of the current run starts falling (a reasonable
  *       player's rule of thumb), then spends PP and diamonds and starts again.
  *       Goal: each run gets further, faster (design.md §1).
  *
- *   ballbreaker-bot -c [-h hours] [-s seed]
+ *   bustinballs-bot -c [-h hours] [-s seed]
  *       Single first run from a fresh save (no prestige): the progression curve.
  */
 #include <stdio.h>

@@ -19,6 +19,8 @@
  *   247..255  free
  *   256..259  ball sprites (sprites use tiles 256+)
  *   260..267  HUD ball icons, normal and selected (background tiles 256+)
+ *   268..447  loading screen only: the title image (title.c); the grey
+ *             font replaces it when loading ends
  *   352..447  font, grey (dimmed text)
  * Parts: large TL, TR, BL, BR; rect L, R; small. States: 3 fresh ... 0 nearly
  * destroyed (BRICK_DAMAGE_STATE). Outlines: 0 plain, 1 poisoned, 2 cash, 3 both.
@@ -39,6 +41,9 @@
 #define TILE_BAR_OFF      246u
 #define TILE_ICON_BASE    260u
 #define TILE_FONT_DIM     352u
+#define TILE_TITLE_BASE   268u
+#define TILE_TITLE_END    448u    /* name table at 0x3800 */
+#define TITLE_MAX_ROWS    13u     /* the loading screen needs 10 rows below it */
 #define gfx_brick_index(part, state, outline) \
     ((uint16_t)(TILE_BRICK_BASE + (uint16_t)((outline) * GFX_STATES + (state)) * GFX_PARTS + (part)))
 

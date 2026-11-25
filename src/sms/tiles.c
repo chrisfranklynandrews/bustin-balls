@@ -13,6 +13,10 @@
 #include "tiles.h"
 #include "world.h"
 #include "text.h"
+#include "title.h"
+
+/* devkitSMS's built-in font (SMSlib_autotext.c), ASCII 32..127, 1bpp. */
+extern const unsigned char devkitSMS_font__tiles__1bpp[768];
 
 /*
  * BG palette 0 (bricks only; SMS colours are 2 bits per channel):
@@ -165,7 +169,10 @@ static void emit_part(uint8_t part, uint16_t tile)
  * and the brick tiles, so it can stay up while the rest is generated.
  */
 #define BAR_X     6u
-#define BAR_Y     13u
+/* Loading screen rows, below the title image (rows 1 .. TITLE_ROWS) */
+#define TITLE_Y   1u
+#define LOAD_ROW0 (TITLE_Y + title_image_H)
+#define BAR_Y     (LOAD_ROW0 + 5u)
 #define BAR_W     20u
 #define LOAD_STEPS (GFX_STATES * GFX_PARTS + GFX_PARTS + 1u)   /* see bar_step calls */
 static uint8_t load_step, bar_shown;
@@ -196,8 +203,9 @@ static void loading_screen(void)
     SMS_loadTiles(tilebuf, TILE_BAR_ON, 32);
     solid_tile(3u);                         /* dark grey */
     SMS_loadTiles(tilebuf, TILE_BAR_OFF, 32);
-    text_at(10, 10, "BALL BREAKER", TEXT_NORMAL);
-    text_at(12, 15, "LOADING", TEXT_DIM);
+    title_show(TITLE_Y);
+    text_at(9, LOAD_ROW0 + 3u, "BUSTIN' BALLS", TEXT_NORMAL);
+    text_at(12, LOAD_ROW0 + 7u, "LOADING", TEXT_NORMAL);  /* the grey font comes later */
     SMS_setNextTileatXY(BAR_X, BAR_Y);
     for (x = 0; x < BAR_W; x++) SMS_setTile(TILE_BAR_OFF | TILE_USE_SPRITE_PALETTE);
     SMS_displayOn();
@@ -206,11 +214,10 @@ static void loading_screen(void)
 /* Rows of fresh rect bricks framing the title, every fourth one cash. */
 static void loading_bricks(void)
 {
-    static const uint8_t rows[2] = { 7u, 17u };
     uint8_t r, x;
 
     for (r = 0; r < 2u; r++) {
-        SMS_setNextTileatXY(4, rows[r]);
+        SMS_setNextTileatXY(4, LOAD_ROW0 + 1u + r * 8u);
         for (x = 0; x < 12u; x++) {
             uint8_t outline = (uint8_t)(((x + r * 2u) & 3u) == 1u ? 2u : 0u);
             SMS_setTile(gfx_brick_index(4u, 3u, outline));
@@ -223,6 +230,9 @@ void tiles_loading_end(void) BB_BANKED
 {
     SMS_displayOff();
     SMS_VRAMmemsetW(XYtoADDR(0, 0), 0x0000, 32u * 24u * 2u);
+    /* the title image used these tiles and palette 1's free colours */
+    SMS_load1bppTiles(devkitSMS_font__tiles__1bpp, TILE_FONT_DIM, 768, 0, 2);
+    SMS_loadSpritePalette(spr_palette);
 }
 
 static void make_brick_tiles(void)
@@ -309,8 +319,6 @@ static void make_icon_tile(uint8_t type, bool selected)
         for (k = 0; k < 12u; k++) put_px(corner[k][0], corner[k][1], 1u);
 }
 
-/* devkitSMS's built-in font (SMSlib_autotext.c), ASCII 32..127, 1bpp. */
-extern const unsigned char devkitSMS_font__tiles__1bpp[768];
 
 void tiles_init(void) BB_BANKED
 {
@@ -321,9 +329,9 @@ void tiles_init(void) BB_BANKED
        white, colour 0 black) so the bricks keep all of palette 0. The
        renderer adds this offset to each character code. */
     SMS_configureTextRenderer(TEXT_OFFSET_NORMAL);
-    /* Second copy of the font in grey (sprite palette colour 2) for dimmed
-       text: unaffordable prices, locked or maxed items. */
-    SMS_load1bppTiles(devkitSMS_font__tiles__1bpp, TILE_FONT_DIM, 768, 0, 2);
+    /* The second copy of the font, in grey (sprite palette colour 2) for
+       dimmed text, is loaded by tiles_loading_end: the title image uses its
+       tiles until then. */
     flash_set_palettes(bg_palette, spr_palette);    /* keeps a RAM copy for flashes */
     SMS_setBackdropColor(0);
 

@@ -1,4 +1,4 @@
-# Ball Breaker
+# Bustin' Balls
 
 An incremental (idle) brick-breaker for the **Sega Master System**, with an Amiga 1200 version planned for later. The game rules are portable C shared by every platform; each platform adds its own renderer and input on top.
 
@@ -34,9 +34,9 @@ make -j8                          # lint + tests (PC and Z80) + sim + ROM
 | `make pc-test` | Core tests built with gcc |
 | `make z80-test` | **The same tests** built with SDCC, run on an emulated Z80 (`ucsim_z80`) |
 | `make z80-bench` | Z80 cycle counts for core operations (slow) |
-| `make pc-sim` | Headless simulator: `build/pc/ballbreaker-sim.exe [seed] [steps]` |
+| `make pc-sim` | Headless simulator: `build/pc/bustinballs-sim.exe [seed] [steps]` |
 | `make levels` | Recompiles `levels/*.txt` into `src/core/level_data.c` (also automatic whenever a level changes) |
-| `make sms` | ROM: `build/sms/ballbreaker.sms` |
+| `make sms` | ROM: `build/sms/bustinballs.sms` |
 | `make run` | Build the ROM and open it in Emulicious (NTSC; `make run TV=pal` for PAL) |
 
 VS Code: `Ctrl+Shift+B` builds; tasks are in `.vscode/tasks.json`.
