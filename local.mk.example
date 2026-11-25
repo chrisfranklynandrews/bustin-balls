@@ -2,3 +2,6 @@
 
 # Path to the Emulicious launcher (used by `make run`)
 EMULICIOUS = C:/Tools/Emulicious/Emulicious.exe
+
+# Path to Mesen 2 (used by `make run EMU=mesen`)
+MESEN = C:/Tools/Mesen_2.2.1_Windows/Mesen.exe

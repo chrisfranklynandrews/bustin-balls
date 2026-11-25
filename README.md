@@ -38,6 +38,7 @@ make -j8                          # lint + tests (PC and Z80) + sim + ROM
 | `make levels` | Recompiles `levels/*.txt` into `src/core/level_data.c` (also automatic whenever a level changes) |
 | `make sms` | ROM: `build/sms/bustinballs.sms` |
 | `make run` | Build the ROM and open it in Emulicious (NTSC; `make run TV=pal` for PAL) |
+| `make run EMU=mesen` | The same in Mesen 2 (path in `local.mk`, see `local.mk.example`) |
 | `make run DEBUG=1` | The debug ROM (`build/sms-debug/`): DEBUG page with profiler, auto-buy and cheats |
 
 VS Code: `Ctrl+Shift+B` builds; tasks are in `.vscode/tasks.json`.

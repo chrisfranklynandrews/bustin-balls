@@ -8,7 +8,7 @@
 #   make pc-levels  - level balance report (the scales make writes into level_balance.c)
 #   make sms        - build the Master System ROM (build/sms/bustinballs.sms)
 #   make run        - build the ROM and open it in Emulicious (NTSC;
-#                     `make run TV=pal` for PAL)
+#                     `make run TV=pal` for PAL, `EMU=mesen` for Mesen 2)
 #   DEBUG=1         - with sms/run: the debug ROM (DEBUG page: profiler,
 #                     auto-buy, cheats, save tests) in build/sms-debug
 #   make clean
@@ -30,8 +30,12 @@ CC_PC      ?= gcc
 SDCC       ?= sdcc
 UCSIM      ?= ucsim_z80
 EMULICIOUS ?= C:/Tools/Emulicious/Emulicious.exe
+MESEN ?= C:/Tools/Mesen_2.2.1_Windows/Mesen.exe
+# Emulator for `make run`: emulicious (the reference) or mesen (Mesen 2, a
+# second opinion: randomised power-on RAM, uninitialised-read warnings).
+EMU ?= emulicious
 # TV system for `make run`: ntsc (the reference) or pal. Set explicitly on
-# every launch, since Emulicious remembers the last setting.
+# every launch, since both emulators remember the last setting.
 TV ?= ntsc
 
 DEVKITSMS  := third_party/devkitSMS
@@ -365,7 +369,12 @@ sms: $(SMS_DIR)/bustinballs.sms
 
 run: sms
 	@case "$(TV)" in ntsc|pal) ;; *) echo "TV must be ntsc or pal" >&2; exit 1;; esac
+	@case "$(EMU)" in emulicious|mesen) ;; *) echo "EMU must be emulicious or mesen" >&2; exit 1;; esac
+ifeq ($(EMU),mesen)
+	"$(MESEN)" --sms.region=$(if $(filter pal,$(TV)),Pal,Ntsc) "$(abspath $(SMS_DIR)/bustinballs.sms)" &
+else
 	"$(EMULICIOUS)" -set SMSPAL=$(if $(filter pal,$(TV)),true,false) "$(abspath $(SMS_DIR)/bustinballs.sms)" &
+endif
 
 # Keeps the *.sav files: Emulicious stores the game's save next to the ROM.
 clean:
