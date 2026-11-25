@@ -131,7 +131,8 @@ Not needed: the SMS build runs fast enough in Emulicious to play and judge the g
 
 ## Phase 10 — Polish & release
 - Verify NTSC timing (played in NTSC in Emulicious throughout so far), test in more than one emulator, write the README/manual, release the ROM.
-- PAL: detect the region at boot and step timing by 50 or 60 frames per second (today `FRAME_HZ` is fixed at 60, so PAL runs at about 83% speed: design.md §5). Check with `make run TV=pal`.
+- ✅ PAL (design.md §5 "PAL"): the region is detected at boot and timing steps by 50 or 60 frames per second: same game speed, autosave interval, buy repeat, brick redraw rate and sound effect lengths. The DEBUG page shows the TV system. User-tested in NTSC and PAL (`make run TV=pal`).
+- ✅ Diamond and stage-clear sounds made distinct (twinkle vs fanfare), and the DIA label blinks when a diamond is collected (user request, design.md §7 "Sound"). Approved by the user.
 - Decide whether the DEBUG page ships (hide it, or build it only into debug ROMs).
 
 ## Later — Amiga 1200

@@ -58,7 +58,11 @@ Z80_CFLAGS := -mz80 --std-c11 $(INC)
 # --nmos-z80: the SMS has an NMOS Z80, whose `ld a,i` can report interrupts
 # off when an interrupt lands on it; __critical then never re-enables them
 # and the game freezes in SMS_waitForVBlank (seen in Phase 9, sound_play).
-SMS_CFLAGS := $(Z80_CFLAGS) -I$(SMSLIB_INC) -Isrc/sms --peep-file $(PEEP_RULES) --nmos-z80
+# Defines that SMSlib and our SMS code must share, since they change what
+# SMSlib.h declares. VDPTYPE_DETECTION: SMS_init measures NTSC/PAL
+# (SMS_VDPType).
+SMS_DEFS := -DVDPTYPE_DETECTION
+SMS_CFLAGS := $(Z80_CFLAGS) -I$(SMSLIB_INC) -Isrc/sms --peep-file $(PEEP_RULES) --nmos-z80 $(SMS_DEFS)
 
 # A recipe that fails (e.g. check-map) must not leave its target behind,
 # or the next make treats the broken file as up to date.
@@ -269,9 +273,21 @@ SMSLIB_PEEP := --peep-file $(PEEP_RULES)
 # upstream compiles these without the peephole rules
 $(BUILD)/smslib/SMSlib_zx7.rel $(BUILD)/smslib/SMSlib_aPLib.rel $(BUILD)/smslib/SMSlib_paddle.rel: SMSLIB_PEEP :=
 
-$(BUILD)/smslib/%.rel: $(SMSLIB_INC)/%.c $(SMSLIB_INC)/SMSlib.h
+SMSLIB_FLAGS := -mz80 --max-allocs-per-node 100000 $(SMS_DEFS)
+
+# Flag stamps: each holds the flags its objects were last compiled with and
+# is rewritten (newer) only when they change, so a flag change rebuilds them.
+SMSLIB_STAMP := $(BUILD)/smslib/flags
+SMS_STAMP := $(BUILD)/sms/flags
+$(SMSLIB_STAMP): FORCE
+	@mkdir -p $(@D); echo '$(SMSLIB_FLAGS)' | cmp -s - $@ || echo '$(SMSLIB_FLAGS)' > $@
+$(SMS_STAMP): FORCE
+	@mkdir -p $(@D); echo '$(SMS_CFLAGS)' | cmp -s - $@ || echo '$(SMS_CFLAGS)' > $@
+FORCE:
+
+$(BUILD)/smslib/%.rel: $(SMSLIB_INC)/%.c $(SMSLIB_INC)/SMSlib.h $(SMSLIB_STAMP)
 	@mkdir -p $(@D)
-	$(SDCC) -mz80 --max-allocs-per-node 100000 $(SMSLIB_PEEP) -c -o $@ $<
+	$(SDCC) $(SMSLIB_FLAGS) $(SMSLIB_PEEP) -c -o $@ $<
 
 $(SMSLIB_LIB): $(SMSLIB_OBJ)
 	rm -f $@
@@ -296,7 +312,7 @@ $(SMS_BANK1_OBJ): SMS_SEG := --codeseg BANK1
 $(SMS_BANK2_OBJ): SMS_SEG := --codeseg BANK2
 $(SMS_BANK3_OBJ): SMS_SEG := --codeseg BANK3
 
-$(BUILD)/sms/%.rel: %.c src/core/*.h src/sms/*.h
+$(BUILD)/sms/%.rel: %.c src/core/*.h src/sms/*.h $(SMS_STAMP)
 	@mkdir -p $(@D)
 	$(SDCC) $(SMS_CFLAGS) -DBB_SMS_BANKED $(SMS_SEG) -c $< -o $@
 

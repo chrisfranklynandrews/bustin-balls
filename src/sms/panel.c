@@ -212,7 +212,8 @@ void panel_input(uint16_t pressed, uint16_t held)
         sound_play(SFX_MOVE);
     }
 
-    /* Button 1 buys; held, it repeats after ~1/3 s, 6 times a second.
+    /* Button 1 buys; held, it repeats after ~1/3 s, 6 times a second
+       (frames: NTSC 20 then every 10, PAL 17 then every 8).
        Selling ignores the bulk amount, so MAX can't sell a whole type. */
     if (pressed & PORT_A_KEY_1) {
         pending = (sel_act == ACT_SELL) ? 1u : bulk_qty[bulk_sel];
@@ -220,8 +221,9 @@ void panel_input(uint16_t pressed, uint16_t held)
         fresh = true;
         sounded = false;
     } else if (held & PORT_A_KEY_1) {
-        if (++repeat >= 20u) {
-            repeat = 10u;
+        uint8_t start = tv_pal ? 17u : 20u;
+        if (++repeat >= start) {
+            repeat = (uint8_t)(start - (tv_pal ? 8u : 10u));
             if (!pending) {
                 pending = (sel_act == ACT_SELL) ? 1u : bulk_qty[bulk_sel];
                 sounded = false;
@@ -230,8 +232,26 @@ void panel_input(uint16_t pressed, uint16_t held)
     }
 }
 
+/* DIA label blink on a diamond: off/on 3 times, toggling every 8 frames;
+   bit 3 of the countdown is the "off" half, so it ends shown. */
+#define DIA_BLINK 48u
+static uint8_t dia_blink;
+
+void panel_diamond(bool on)
+{
+    if (on) dia_blink = DIA_BLINK;
+    else if (dia_blink) {
+        dia_blink = 0;
+        text_at(PX, 8, "DIA", TEXT_NORMAL);
+    }
+}
+
 void panel_frame(void)
 {
+    if (dia_blink && (--dia_blink & 7u) == 0u) {
+        if (dia_blink & 8u) text_blank(PX, 8, 3);
+        else text_at(PX, 8, "DIA", TEXT_NORMAL);
+    }
     /* bulk buys go one purchase per frame, so a MAX buy never stalls the game */
     if (pending) {
         if (buy_one()) {

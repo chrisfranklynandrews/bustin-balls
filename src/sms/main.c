@@ -27,23 +27,27 @@
 #include "sound.h"
 #include "flash.h"
 
-/* Display refresh. Emulicious defaults to NTSC; PAL detection comes later. */
-#define FRAME_HZ 60u
-/* Max dirty bricks redrawn per frame, to bound VRAM time. */
-#define DIRTY_PER_FRAME 8u
-/* HUD values refresh every this many frames (on a frame with no sim tick). */
+/* Display refresh: 60 Hz NTSC, 50 Hz PAL, measured by SMS_init at boot
+   (design.md section 5). frame_hz is what main-loop timers count in. */
+/* Max dirty bricks redrawn per frame, to bound VRAM time: 480 a second on
+   both, since bricks change at the same rate per second (PAL frames have the
+   spare time for 10). */
+#define DIRTY_PER_FRAME (tv_pal ? 10u : 8u)
+/* HUD values refresh every this many frames (on a spare frame). */
 #define HUD_FRAMES 20u
 /* Timed autosave (design.md section 6): at the first stage clear after
-   AUTOSAVE_FRAMES, where the new stage hides the hitch, or after
-   AUTOSAVE_MAX_FRAMES anyway (stuck on one stage). */
-#define AUTOSAVE_FRAMES     (30u * FRAME_HZ)
-#define AUTOSAVE_MAX_FRAMES (120u * FRAME_HZ)
+   AUTOSAVE_S, where the new stage hides the hitch, or after AUTOSAVE_MAX_S
+   anyway (stuck on one stage). */
+#define AUTOSAVE_S     30u
+#define AUTOSAVE_MAX_S 120u
 
 World w;
 Run   run;
 Meta  meta;
 bool  profiler = false;
 bool  autobuy = false;
+bool  tv_pal = false;
+uint8_t frame_hz = 60u;
 static uint16_t sim_ticks;
 
 uint16_t game_owned_total(void)
@@ -240,8 +244,9 @@ static void draw_balls(void)
     }
 }
 
-/* Simulation for one frame: SIM_HZ ticks per second at FRAME_HZ frames per
-   second. Returns true if at least one tick ran. */
+/* Simulation for one frame: SIM_HZ ticks per second at frame_hz frames per
+   second (NTSC: 5 ticks in 6 frames; PAL: one every frame). Returns true if
+   at least one tick ran. */
 static bool stage_cleared;             /* this frame: for the autosave */
 
 /* Cash-brick kills not yet collected by the economy. */
@@ -257,17 +262,20 @@ static bool simulate(void)
     bool ticked = false;
 
     acc = (uint8_t)(acc + SIM_HZ);
-    while (acc >= FRAME_HZ) {
+    while (acc >= frame_hz) {
         uint8_t alive = w.field.alive;
         uint16_t dia = w.field.diamonds, cash = cash_kills();
 
-        acc = (uint8_t)(acc - FRAME_HZ);
+        acc = (uint8_t)(acc - frame_hz);
         world_step(&w);
         /* kill sounds from the counters: every kill, even ones the redraw
            queue drops (overflow, the last brick of a stage) */
         if (w.field.alive != alive) {
             sound_play(SFX_BREAK);
-            if (w.field.diamonds != dia) sound_play(SFX_DIAMOND);
+            if (w.field.diamonds != dia) {
+                sound_play(SFX_DIAMOND);
+                if (!menu_is_open()) panel_diamond(true);
+            }
             else if (cash_kills() != cash) sound_play(SFX_CASH);
         }
         ticked = true;
@@ -290,11 +298,19 @@ void main(void)
 {
     uint8_t frame = 0, loaded;
     uint16_t pressed, held, keys, last_keys = 0, save_timer = 0;
-    bool ticked, pause;
+    uint16_t save_min, save_max;
+    bool ticked, pause, spare;
+
+    /* SMS_init (crt0, before main) timed the VDP frame: PAL has 313 lines.
+       Anything it can't tell apart stays NTSC, the reference. */
+    tv_pal = SMS_VDPType() == VDP_PAL;
+    frame_hz = tv_pal ? 50u : 60u;
+    save_min = (uint16_t)(AUTOSAVE_S * frame_hz);
+    save_max = (uint16_t)(AUTOSAVE_MAX_S * frame_hz);
 
     SMS_VRAMmemsetW(0, 0x0000, 16384);
     tiles_init();
-    sound_init();
+    sound_init(tv_pal);
     options_load();                         /* sound settings, kept apart from the saves */
     world_init(&w, 1u);
     meta_init(&meta);
@@ -313,6 +329,11 @@ void main(void)
         if (profiler) gfx_profile_colour(RGB(0,0,2));
         /* the game keeps running in the menu, except between runs */
         ticked = menu_between_runs() ? false : simulate();
+        /* Spare time for the HUD and the fallback autosave. NTSC: the frame
+           with no tick (1 in 6). PAL ticks every frame, but each frame is
+           about 11,000 T longer than NTSC's, so it takes them on any frame;
+           a big one can still overrun (design.md section 5). */
+        spare = !ticked || tv_pal;
 
         if (profiler) gfx_profile_colour(RGB(2,0,0));
         /* Edges against our own last read, not SMSlib's: its previous-keys
@@ -331,6 +352,7 @@ void main(void)
             if (pause) menu_close();
             else menu_frame(pressed);
         } else if (pause) {
+            panel_diamond(false);       /* panel_frame stops while it's open */
             menu_open();
             SMS_initSprites();          /* no balls over the menu */
         } else {
@@ -339,22 +361,22 @@ void main(void)
             draw_dirty();
             draw_balls();
             /* a save takes about 3.5 frames: at a stage clear, or the
-               fallback on a frame with no sim tick (1 in 6 on NTSC) */
-            if (save_timer < AUTOSAVE_MAX_FRAMES) save_timer++;
-            if ((stage_cleared && save_timer >= AUTOSAVE_FRAMES)
-                    || (save_timer >= AUTOSAVE_MAX_FRAMES && !ticked)) {
+               fallback on a spare frame */
+            if (save_timer < save_max) save_timer++;
+            if ((stage_cleared && save_timer >= save_min)
+                    || (save_timer >= save_max && spare)) {
                 save_timer = 0;
                 savegame_write(false);
-                ticked = true;              /* the HUD update waits a frame */
+                spare = false;              /* the HUD update waits a frame */
             }
         }
 
         if (stage_cleared) sound_play(SFX_STAGE);
         stage_cleared = false;
 
-        /* HUD values on a frame with no sim tick (1 in 6 on NTSC): spare time */
+        /* HUD values on a spare frame */
         frame++;
-        if (!ticked && frame >= HUD_FRAMES) {
+        if (spare && frame >= HUD_FRAMES) {
             panel_update(false);
             frame = 0;
         }

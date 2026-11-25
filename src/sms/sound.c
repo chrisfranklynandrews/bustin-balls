@@ -25,10 +25,13 @@ typedef struct {
 static const Step hit[]      = { { 170u, 8, V(4, 4), 3u }, END };
 static const Step brk[]      = { { 5u, 0, V(3, 2), 7u }, END };
 static const Step cash[]     = { { 113u, 0, V(2, 0), 3u }, { 85u, 0, V(2, 2), 7u }, END };
-static const Step diamond[]  = { { 107u, 0, V(2, 0), 2u }, { 85u, 0, V(2, 0), 2u },
-                                 { 71u, 0, V(2, 0), 2u }, { 53u, 0, V(2, 2), 7u }, END };
-static const Step stage[]    = { { 214u, 0, V(2, 0), 4u }, { 170u, 0, V(2, 0), 4u },
-                                 { 143u, 0, V(2, 0), 4u }, { 107u, 0, V(2, 1), 12u }, END };
+/* diamond: a high twinkle, each note fading fast (C7 G7 E7 C8) */
+static const Step diamond[]  = { { 53u, 0, V(2, 3), 3u }, { 36u, 0, V(2, 3), 3u },
+                                 { 42u, 0, V(2, 3), 3u }, { 27u, 0, V(2, 1), 10u }, END };
+/* stage clear: a slower, lower fanfare, ta-ta-taaa (G4 G4 C5 E5 G5) */
+static const Step stage[]    = { { 285u, 0, V(2, 0), 6u }, { 285u, 0, V(15, 0), 2u },
+                                 { 285u, 0, V(2, 0), 4u }, { 214u, 0, V(2, 0), 6u },
+                                 { 170u, 0, V(2, 0), 6u }, { 143u, 0, V(2, 1), 20u }, END };
 static const Step buy[]      = { { 214u, -6, V(3, 1), 5u }, END };
 static const Step sell[]     = { { 143u, 8, V(3, 1), 6u }, END };
 static const Step deny[]     = { { 700u, 0, V(3, 0), 4u }, { 700u, 0, V(15, 0), 2u },
@@ -74,9 +77,8 @@ static void stop(Chan *ch)
     psg_port = (uint8_t)(0x9Fu | ch->latch);  /* attenuation 15: silent */
 }
 
-/* Called from the VBlank interrupt: start posted effects, advance each
-   channel one frame. */
-static void sound_frame(void)
+/* Start posted effects, advance each channel one 60 Hz frame. */
+static void sound_step(void)
 {
     Chan *ch = chan;
     uint8_t c;
@@ -128,9 +130,26 @@ static void sound_frame(void)
     }
 }
 
-void sound_init(void)
+/* From the VBlank interrupt. PAL: 6 steps every 5 frames; the catch-up
+   step cuts the current note one frame short, unheard, so keep every effect
+   step at 2 frames or more (a 1-frame step could be skipped). */
+static bool pal_catchup;
+static void sound_frame(void)
+{
+    static uint8_t div = 0;
+
+    sound_step();
+    if (pal_catchup && ++div >= 5u) {
+        div = 0;
+        sound_step();
+    }
+}
+
+void sound_init(bool pal)
 {
     uint8_t c;
+
+    pal_catchup = pal;
 
     for (c = 0; c < CHANNELS; c++) {
         chan[c].latch = (uint8_t)(c << 5);
