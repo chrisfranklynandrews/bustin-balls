@@ -94,7 +94,9 @@ static void sound_step(void)
         if (r) {
             req[c] = 0;
             r--;
-            if (!ch->playing || sfx_prio[r] >= ch->prio) {
+            /* r < SFX_COUNT always holds; checked because a bad index
+               would make the player walk through random memory */
+            if (r < SFX_COUNT && (!ch->playing || sfx_prio[r] >= ch->prio)) {
                 ch->step = sfx_steps[r];
                 ch->prio = sfx_prio[r];
                 ch->left = 0;
@@ -134,8 +136,11 @@ static void sound_step(void)
    step cuts the current note one frame short, unheard, so keep every effect
    step at 2 frames or more (a 1-frame step could be skipped). */
 static bool pal_catchup;
+volatile uint8_t sound_vblanks;
+
 static void sound_frame(void)
 {
+    sound_vblanks++;
     static uint8_t div = 0;
 
     sound_step();
@@ -169,11 +174,14 @@ void sound_play(uint8_t sfx)
 {
     uint8_t c = sfx_chan[sfx];
 
-    /* two requests for a channel in one frame: keep the more important.
-       Interrupts off for the read-compare-write, or the VBlank player could
-       take the old request in between and this one would be dropped. */
-    __critical {
-        uint8_t r = req[c];
-        if (r == 0u || sfx_prio[sfx] >= sfx_prio[r - 1u]) req[c] = (uint8_t)(sfx + 1u);
-    }
+    uint8_t r = req[c];
+
+    /* Two requests for a channel in one frame: keep the more important.
+       No critical section (and none wanted: SDCC 4.6.0 miscompiles a
+       parameter used inside __critical with --nmos-z80, docs/sdcc-bugs #3,
+       which made this store garbage requests). If the VBlank player takes
+       the old request between the read and the write, either this one is
+       still written, or it's skipped for being less important than the
+       effect that just started, which the player would refuse anyway. */
+    if (r == 0u || sfx_prio[sfx] >= sfx_prio[r - 1u]) req[c] = (uint8_t)(sfx + 1u);
 }

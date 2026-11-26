@@ -131,7 +131,12 @@ Not needed: the SMS build runs fast enough in Emulicious to play and judge the g
 
 ## Phase 10 — Polish & release
 - Name: **Bustin' Balls** (user decision). Screens, ROM header, docs, the ROM (`bustinballs.sms`) and the PC tools (`bustinballs-sim` etc.) renamed; code prefixes (`bb_`) unchanged.
-- Verify NTSC timing (played in NTSC in Emulicious throughout so far), test in more than one emulator, write the README/manual, release the ROM.
+- Second emulator: Mesen 2 (`make run EMU=mesen`, with `TV=pal` as before). Headless Lua runs (`--testRunner`) confirm NTSC/PAL detection there. Mesen's uninitialised-read warnings led to a real bug: every sound request had been garbage since Phase 9 (SDCC miscompile of `__critical` with `--nmos-z80`, `docs/sdcc-bugs/` #3): the missing hit ticks and the random "sirens". Fixed by dropping the critical section. Needs a listen and a play in Mesen by the user.
+- ✅ `make timing`: frame timing of the debug ROM in Mesen, headless and repeatable (design.md §4 "Frame timing"). Findings: late game (256 owned) runs at about half speed on NTSC and PAL; stage clears hitch; boot took 14.7 s.
+- ✅ Boot: tiles drawn at build time (`tools/tilec.c`): 14.7 s -> about 2.8 s to play, with the title held 2 s (design.md §7 "Loading screen").
+- ✅ Stage-clear hitch 1.03M -> 0.81M T (field building, layout pick). The rest is bignum economy maths.
+- ✅ Per-tick budget: `step_ball` in Z80 assembly (user decision; the 12-ball pool stays). Late game (256 owned) NTSC 57 passes a second (was 32), PAL 47.6 of 50; the remaining 4-5% overruns are mostly HUD big-number formatting (design.md §4 "Frame timing").
+- Write the README/manual, release the ROM.
 - ✅ PAL (design.md §5 "PAL"): the region is detected at boot and timing steps by 50 or 60 frames per second: same game speed, autosave interval, buy repeat, brick redraw rate and sound effect lengths. The DEBUG page shows the TV system. User-tested in NTSC and PAL (`make run TV=pal`).
 - ✅ Diamond and stage-clear sounds made distinct (twinkle vs fanfare), and the DIA label blinks when a diamond is collected (user request, design.md §7 "Sound"). Approved by the user.
 - ✅ DEBUG page only in the debug ROM (`make sms DEBUG=1`, `make run DEBUG=1`; design.md §7 "Debug ROM"). The release ROM leaves out the page, profiler, auto-buy and the bot.

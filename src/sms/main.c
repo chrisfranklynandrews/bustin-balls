@@ -42,6 +42,8 @@
    anyway (stuck on one stage). */
 #define AUTOSAVE_S     30u
 #define AUTOSAVE_MAX_S 120u
+/* Minimum time the loading screen (title image) stays up, in seconds. */
+#define LOADING_S 2u
 
 World w;
 Run   run;
@@ -49,6 +51,7 @@ Meta  meta;
 #ifdef BB_DEBUG
 bool  profiler = false;
 bool  autobuy = false;
+volatile uint8_t prof_mark;
 #define PROFILE(c) do { if (profiler) gfx_profile_colour(c); } while (0)
 #else
 #define PROFILE(c) ((void)0)
@@ -236,21 +239,33 @@ static void draw_dirty(void)
  * spreads the drop over all balls on a crowded line, so they flicker
  * instead of one ball vanishing (design.md section 7).
  */
+/* Ball centre (units: 256 a cell, 32 a pixel) to its sprite's top-left
+   pixel: x >> 5 as the high byte of x << 3, which SDCC does in a few adds
+   instead of a shift loop. */
+#define BALL_PX(v) ((uint8_t)((uint8_t)(((uint16_t)((uint16_t)(v) << 3)) >> 8) - 2u))
+
 static void draw_balls(void)
 {
     static uint8_t first = 0;
-    uint8_t n, i;
+    const Ball *b, *end;
+    uint8_t n = w.nballs;
 
     SMS_initSprites();
-    if (w.nballs == 0u) return;
-    if (++first >= w.nballs) first = 0;
-    for (n = 0, i = first; n < w.nballs; n++) {
-        const Ball *b = &w.balls[i];
-        uint8_t px = (uint8_t)(((uint16_t)b->x >> 5) - 2u);
-        uint8_t py = (uint8_t)(((uint16_t)b->y >> 5) - 2u);
-        (void)SMS_addSprite(px, py, gfx_ball_sprite(b->type));
-        if (++i == w.nballs) i = 0;
-    }
+    if (n == 0u) return;
+    if (++first >= n) first = 0;
+    /* a pointer walk: indexing w.balls[i] multiplied by sizeof(Ball) each
+       time (draw_balls was about 9,000 T-states for 12 balls) */
+    b = &w.balls[first];
+    end = &w.balls[n];
+    do {
+        /* Locals, not expressions in the call: SDCC 4.6.0 dropped the y
+           load from SMS_addSprite(BALL_PX(b->x), BALL_PX(b->y), b->type)
+           and passed a constant (docs/sdcc-bugs #4). Check the asm when
+           touching this loop. */
+        uint8_t px = BALL_PX(b->x), py = BALL_PX(b->y);
+        SMS_addSprite_f(py, (uint16_t)((uint16_t)px << 8) | b->type);  /* tile = gfx_ball_sprite(type) */
+        if (++b == end) b = w.balls;
+    } while (--n);
 }
 
 /* Simulation for one frame: SIM_HZ ticks per second at frame_hz frames per
@@ -276,7 +291,9 @@ static bool simulate(void)
         uint16_t dia = w.field.diamonds, cash = cash_kills();
 
         acc = (uint8_t)(acc - frame_hz);
+        MARK(MK_WORLD);
         world_step(&w);
+        MARK(MK_SIM);
         /* kill sounds from the counters: every kill, even ones the redraw
            queue drops (overflow, the last brick of a stage) */
         if (w.field.alive != alive) {
@@ -290,8 +307,10 @@ static bool simulate(void)
         ticked = true;
         sim_ticks++;
         if (sim_ticks % 10u == 0u) {                           /* 5x per second */
+            MARK(MK_ECON);
             econ_collect(&run, &w);
             meta_bank(&meta, &run);
+            MARK(MK_SIM);
         }
 #ifdef BB_DEBUG
         if (autobuy && sim_ticks % SIM_HZ == 0u && autoplay_step(&run, &w, 4u))
@@ -299,6 +318,7 @@ static bool simulate(void)
 #endif
     }
     if (w.field.alive == 0u) {
+        MARK(MK_STAGE);
         econ_next_stage(&run, &w);
         stage_cleared = true;
     }
@@ -320,24 +340,26 @@ void main(void)
     save_max = (uint16_t)(AUTOSAVE_MAX_S * frame_hz);
 
     SMS_VRAMmemsetW(0, 0x0000, 16384);
+    sound_init(tv_pal);                     /* first: the loading screen times itself by VBlanks */
     tiles_init();
-    sound_init(tv_pal);
     options_load();                         /* sound settings, kept apart from the saves */
     world_init(&w, 1u);
     meta_init(&meta);
     loaded = savegame_load();               /* restores meta, run and balls */
     if (loaded == SG_NONE) meta_start_run(&meta, &run, &w);
-    tiles_loading_end();
+    tiles_loading_end((uint8_t)(LOADING_S * frame_hz));  /* the title stays up at least this long */
     panel_init();
     draw_all();
     if (loaded == SG_BETWEEN) menu_open_between();
 
     for (;;) {
         SMS_waitForVBlank();
+        MARK(MK_VBLANK);
         SMS_copySpritestoSAT();         /* sprites prepared last frame */
         if (flash_active) flash_frame();   /* palette writes while still in VBlank */
 
         PROFILE(RGB(0,0,2));
+        MARK(MK_SIM);
         /* the game keeps running in the menu, except between runs */
         ticked = menu_between_runs() ? false : simulate();
         /* Spare time for the HUD and the fallback autosave. NTSC: the frame
@@ -347,6 +369,7 @@ void main(void)
         spare = !ticked || tv_pal;
 
         PROFILE(RGB(2,0,0));
+        MARK(MK_INPUT);
         /* Edges against our own last read, not SMSlib's: its previous-keys
            copy updates every VBlank, so when a frame overruns (busy late
            game, menu drawing) a press seen at one VBlank is gone by the next
@@ -360,6 +383,7 @@ void main(void)
 
         if (menu_is_open()) {
             save_timer = 0;             /* closing the menu saves */
+            MARK(MK_MENU);
             if (pause) menu_close();
             else menu_frame(pressed);
         } else if (pause) {
@@ -367,17 +391,23 @@ void main(void)
             menu_open();
             SMS_initSprites();          /* no balls over the menu */
         } else {
+            MARK(MK_PANEL);
             panel_input(pressed, held);
             panel_frame();
+            MARK(MK_DIRTY);
             draw_dirty();
+            MARK(MK_BALLS);
             draw_balls();
+            MARK(MK_END);
             /* a save takes about 3.5 frames: at a stage clear, or the
                fallback on a spare frame */
             if (save_timer < save_max) save_timer++;
             if ((stage_cleared && save_timer >= save_min)
                     || (save_timer >= save_max && spare)) {
                 save_timer = 0;
+                MARK(MK_SAVE);
                 savegame_write(false);
+                MARK(MK_END);
                 spare = false;              /* the HUD update waits a frame */
             }
         }
@@ -388,7 +418,9 @@ void main(void)
         /* HUD values on a spare frame */
         frame++;
         if (spare && frame >= HUD_FRAMES) {
+            MARK(MK_HUD);
             panel_update(false);
+            MARK(MK_END);
             frame = 0;
         }
         PROFILE(RGB(0,0,0));

@@ -97,11 +97,19 @@ static uint8_t shuffled(uint16_t cycle, uint8_t n, uint8_t pos)
 
 uint8_t level_pick(uint16_t stage, uint8_t n) BB_BANKED
 {
+    /* a stage change asks twice (layout, then its balance): the two
+       shuffles cost about 45,000 T-states on Z80, so keep the last answer */
+    static uint16_t last_stage = 0;
+    static uint8_t last_n = 0, last_pick;
     uint16_t k;
 
     if (stage <= 1u) return LEVEL_FIRST;
+    if (stage == last_stage && n == last_n) return last_pick;
     k = (uint16_t)(stage - 2u);
-    return shuffled((uint16_t)(k / n), n, (uint8_t)(k % n));
+    last_pick = shuffled((uint16_t)(k / n), n, (uint8_t)(k % n));
+    last_stage = stage;
+    last_n = n;
+    return last_pick;
 }
 
 uint8_t level_for_stage(uint16_t stage) BB_BANKED

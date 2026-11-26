@@ -8,7 +8,9 @@
 #   make pc-levels  - level balance report (the scales make writes into level_balance.c)
 #   make sms        - build the Master System ROM (build/sms/bustinballs.sms)
 #   make run        - build the ROM and open it in Emulicious (NTSC;
-#                     `make run TV=pal` for PAL)
+#                     `make run TV=pal` for PAL, `EMU=mesen` for Mesen 2)
+#   make timing     - frame timing of the debug ROM in Mesen 2 (TV=pal,
+#                     STAGE=n, BALLS=n owned balls; design.md section 4)
 #   DEBUG=1         - with sms/run: the debug ROM (DEBUG page: profiler,
 #                     auto-buy, cheats, save tests) in build/sms-debug
 #   make clean
@@ -30,8 +32,12 @@ CC_PC      ?= gcc
 SDCC       ?= sdcc
 UCSIM      ?= ucsim_z80
 EMULICIOUS ?= C:/Tools/Emulicious/Emulicious.exe
+MESEN ?= C:/Tools/Mesen_2.2.1_Windows/Mesen.exe
+# Emulator for `make run`: emulicious (the reference) or mesen (Mesen 2, a
+# second opinion: randomised power-on RAM, uninitialised-read warnings).
+EMU ?= emulicious
 # TV system for `make run`: ntsc (the reference) or pal. Set explicitly on
-# every launch, since Emulicious remembers the last setting.
+# every launch, since both emulators remember the last setting.
 TV ?= ntsc
 
 DEVKITSMS  := third_party/devkitSMS
@@ -90,7 +96,7 @@ ifeq ($(MAKECMDGOALS),clean)
 write_if_changed :=
 endif
 
-.PHONY: all test lint pc-test z80-test z80-bench pc-sim pc-calib pc-bot pc-levels stage-table levels sms run clean
+.PHONY: all test lint pc-test z80-test z80-bench pc-sim pc-calib pc-bot pc-levels stage-table levels sms run timing clean
 all: test pc-sim $(BUILD)/pc/bustinballs-bot.exe sms
 
 test: lint pc-test z80-test
@@ -213,6 +219,20 @@ $(IMGC): tools/imgc.c third_party/stb/stb_image.h
 	@mkdir -p $(@D)
 	$(CC_PC) $(PC_CFLAGS) -Ithird_party/stb $< -o $@
 
+# Game tiles: tools/tilec draws the brick, ball and icon tiles into
+# src/sms/tile_data.c (checked in, bank 3) whenever the tool or the VRAM
+# layout changes. It rewrites the file only when the tiles change; the stamp
+# records the run.
+TILEC := $(BUILD)/pc/tilec.exe
+TILEC_STAMP := $(BUILD)/tile_data.stamp
+$(TILEC): tools/tilec.c src/sms/gfx.h src/core/*.h $(BUILD)/pc/core/field.o
+	@mkdir -p $(@D)
+	$(CC_PC) $(PC_CFLAGS) -Isrc/sms tools/tilec.c $(BUILD)/pc/core/field.o -o $@
+$(TILEC_STAMP): $(TILEC)
+	$(TILEC) src/sms/tile_data.c
+	@touch $@
+src/sms/tile_data.c: $(TILEC_STAMP) ;
+
 # One run writes both files, and leaves the header alone (date included) when
 # only the picture changed, not its size; the stamp records the run.
 TITLE_STAMP := $(BUILD)/title_image.stamp
@@ -276,9 +296,21 @@ $(BUILD)/z80test/test_part2.ihx: $(BUILD)/z80test/tests/test_main_p2.rel $(Z80T_
 	$(SDCC) -mz80 --data-loc 0xC000 $^ -o $@
 	@sh tools/check-map.sh $(BUILD)/z80test/test_part2.map
 
-z80-test: $(BUILD)/z80test/test_part1.ihx $(BUILD)/z80test/test_part2.ihx
-	@echo "== core tests (Z80/sdcc under ucsim), part 1 and part 2"
-	@ok=0; for p in 1 2; do \
+# Part 1 (the simulation tests) again with SDCC's build of the C step_ball
+# (-DBB_STEP_C) instead of the asm one, so the C reference is compiled and
+# checked by SDCC too (design.md section 4 "Frame timing").
+$(BUILD)/z80test/world_stepc.rel: src/core/world.c src/core/*.h
+	@mkdir -p $(@D)
+	$(SDCC) $(Z80_CFLAGS) -DBB_STEP_C -c $< -o $@
+
+$(BUILD)/z80test/test_part1c.ihx: $(BUILD)/z80test/tests/test_main_p1.rel $(Z80T_PART1) \
+		$(filter-out %/core/world.rel,$(Z80T_COMMON)) $(BUILD)/z80test/world_stepc.rel
+	$(SDCC) -mz80 --data-loc 0xC000 $^ -o $@
+	@sh tools/check-map.sh $(BUILD)/z80test/test_part1c.map
+
+z80-test: $(BUILD)/z80test/test_part1.ihx $(BUILD)/z80test/test_part2.ihx $(BUILD)/z80test/test_part1c.ihx
+	@echo "== core tests (Z80/sdcc under ucsim): part 1, part 2, part 1 with the C step_ball"
+	@ok=0; for p in 1 2 1c; do \
 	  $(UCSIM) -q -I 'if=outputs[0xff]' -G $(BUILD)/z80test/test_part$$p.ihx < /dev/null 2>&1 | tr -d '\r' \
 	    | grep -vE '^(uCsim|This is free software|under certain conditions)' > $(BUILD)/z80test/out$$p.txt; \
 	  cat $(BUILD)/z80test/out$$p.txt; \
@@ -334,7 +366,7 @@ $(SMSLIB_LIB): $(SMSLIB_OBJ)
 # stays in bank 0. Their public functions are marked BB_BANKED (bb_types.h).
 SMS_BANK1_SRC := src/core/bignum.c src/core/economy.c src/core/field_build.c src/core/levels.c src/core/autoplay.c src/core/seek.c
 SMS_BANK2_SRC := src/core/prestige.c src/sms/flash.c src/sms/menu.c src/sms/tiles.c src/core/save.c src/sms/savegame.c
-SMS_BANK3_SRC := src/core/world_setup.c src/core/level_data.c src/core/level_balance.c src/core/stage_table.c src/sms/title.c src/sms/title_image.c
+SMS_BANK3_SRC := src/core/world_setup.c src/sms/tile_data.c src/core/level_data.c src/core/level_balance.c src/core/stage_table.c src/sms/title.c src/sms/title_image.c
 SMS_BANKED_HDR := $(SMS_BANK1_SRC:.c=.h) $(SMS_BANK2_SRC:.c=.h) $(SMS_BANK3_SRC:.c=.h)
 # only the debug ROM's auto-buy uses the bot
 SMS_DEBUG_ONLY := src/core/autoplay.c
@@ -365,7 +397,22 @@ sms: $(SMS_DIR)/bustinballs.sms
 
 run: sms
 	@case "$(TV)" in ntsc|pal) ;; *) echo "TV must be ntsc or pal" >&2; exit 1;; esac
+	@case "$(EMU)" in emulicious|mesen) ;; *) echo "EMU must be emulicious or mesen" >&2; exit 1;; esac
+ifeq ($(EMU),mesen)
+	"$(MESEN)" --sms.region=$(if $(filter pal,$(TV)),Pal,Ntsc) "$(abspath $(SMS_DIR)/bustinballs.sms)" &
+else
 	"$(EMULICIOUS)" -set SMSPAL=$(if $(filter pal,$(TV)),true,false) "$(abspath $(SMS_DIR)/bustinballs.sms)" &
+endif
+
+# Frame timing in Mesen 2 (design.md section 4 "Frame timing"): the debug
+# ROM from a new game, skipped to STAGE (default 90) with BALLS owned balls
+# (default 255), TV=ntsc|pal. Prints a report every 30 s of play; takes
+# about two minutes.
+STAGE ?= 90
+BALLS ?= 255
+timing:
+	$(MAKE) --no-print-directory sms DEBUG=1
+	@sh tools/mesen/timing.sh "$(MESEN)" "$(abspath $(BUILD)/sms-debug/bustinballs.sms)" 	  $(BUILD)/sms-debug/bustinballs.map $(TV) $(STAGE) $(BALLS)
 
 # Keeps the *.sav files: Emulicious stores the game's save next to the ROM.
 clean:

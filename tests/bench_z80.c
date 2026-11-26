@@ -11,11 +11,13 @@
 #include "levels.h"
 #include "seek.h"
 #include "save.h"
+#include "field_build.h"
+#include "level_data.h"
 
 __sfr __at 0xff sif;
 
 static World world;
-#if OP >= 20 && OP <= 25
+#if OP >= 20 && OP <= 28
 static Run brun;
 static Meta bmeta;
 static uint8_t bslot[SAVE_SLOT_SIZE];
@@ -60,13 +62,13 @@ int main(void)
     world.balls[0].tgt = BRICK_NONE;
     world_seek(&world, &world.balls[0]);              /* pick a target */
 #endif
-#if OP == 20 || OP == 22 || OP == 25
+#if OP == 20 || OP == 22 || OP == 25 || (OP >= 26 && OP <= 28)
     /* a late-game save: 250 balls bought, upgrade levels in the 30s-60s */
     world_init(&world, 5u);
     meta_init(&bmeta);
     bmeta.unlocked = 0x0Fu;
     meta_start_run(&bmeta, &brun, &world);
-    brun.stage = 150u;
+    brun.stage = (OP >= 26) ? 90u : 150u;
     brun.bought[0] = 100u; brun.bought[1] = 60u; brun.bought[2] = 50u; brun.bought[3] = 40u;
     for (i = 0; i < BALL_TYPES; i++) {
         world_set_owned(&world, (uint8_t)i, brun.bought[i]);
@@ -160,6 +162,23 @@ int main(void)
 #elif OP == 25
         /* closing the menu after a prestige purchase, late game */
         meta_reapply(&bmeta, &brun, &world);
+#elif OP == 26
+        /* a stage clear at stage 90, late game (the SMS stage-change hitch) */
+        econ_next_stage(&brun, &world);
+#elif OP == 27
+        /* its layout load alone */
+        level_load_stage(&world.field, 91u);
+#elif OP == 28
+        /* one damage-per-hit conversion (econ_next_stage does 12) */
+        sink16 = hp_units_per_hit(&brun.power[1], &brun.hp_level[2]);
+#elif OP == 29
+        field_clear(&world.field);
+#elif OP == 30
+        sink16 = level_pick(91u, 20u);
+#elif OP == 31
+        level_data_build(&world.field, 4u);      /* a hand-made layout */
+#elif OP == 32
+        level_load_test(&world.field, 91u);      /* the procedural layout */
 #elif OP == 19
         /* Seeking re-aim that first picks a new target */
         world.balls[0].tgt = BRICK_NONE;
