@@ -40,6 +40,9 @@ void sound_play(uint8_t sfx);
    everything; volume is SOUND_LOW..SOUND_HIGH. */
 enum { SOUND_LOW = 0, SOUND_MED, SOUND_HIGH, SOUND_LEVELS };
 extern volatile bool sound_enabled;
+/* VBlanks since sound_init (wraps at 256): the loading screen times itself
+   with it. */
+extern volatile uint8_t sound_vblanks;
 extern uint8_t sound_volume;
 void sound_set_volume(uint8_t level);
 

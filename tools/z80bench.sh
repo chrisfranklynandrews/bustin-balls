@@ -14,7 +14,7 @@ N=${N:-100}
 FRAME=59659
 mkdir -p "$OUT"
 
-names="empty-loop rng_next u16-sub u32-add u32-mul u16xu16->u32 bn_add(same-e) bn_add(diff-e) bn_sub bn_cmp bn_mul bn_mul_u16 bn_shl(norm) bn_pow10(250) bn_format(big) bn_format(small) world_step(full-pool) world_step(pool+hidden) world_seek(aim) world_seek(retarget) save_unpack(late) new_run(stage96) save_pack(late) meta_mods(lv100) pp_slow(stage300) meta_reapply(late)"
+names="empty-loop rng_next u16-sub u32-add u32-mul u16xu16->u32 bn_add(same-e) bn_add(diff-e) bn_sub bn_cmp bn_mul bn_mul_u16 bn_shl(norm) bn_pow10(250) bn_format(big) bn_format(small) world_step(full-pool) world_step(pool+hidden) world_seek(aim) world_seek(retarget) save_unpack(late) new_run(stage96) save_pack(late) meta_mods(lv100) pp_slow(stage300) meta_reapply(late) next_stage(s90) level_load_stage hp_units_per_hit field_clear level_pick level_data_build level_procedural"
 
 CORE_RELS=""
 for f in src/core/*.c; do

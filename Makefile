@@ -9,6 +9,8 @@
 #   make sms        - build the Master System ROM (build/sms/bustinballs.sms)
 #   make run        - build the ROM and open it in Emulicious (NTSC;
 #                     `make run TV=pal` for PAL, `EMU=mesen` for Mesen 2)
+#   make timing     - frame timing of the debug ROM in Mesen 2 (TV=pal,
+#                     STAGE=n, BALLS=n owned balls; design.md section 4)
 #   DEBUG=1         - with sms/run: the debug ROM (DEBUG page: profiler,
 #                     auto-buy, cheats, save tests) in build/sms-debug
 #   make clean
@@ -94,7 +96,7 @@ ifeq ($(MAKECMDGOALS),clean)
 write_if_changed :=
 endif
 
-.PHONY: all test lint pc-test z80-test z80-bench pc-sim pc-calib pc-bot pc-levels stage-table levels sms run clean
+.PHONY: all test lint pc-test z80-test z80-bench pc-sim pc-calib pc-bot pc-levels stage-table levels sms run timing clean
 all: test pc-sim $(BUILD)/pc/bustinballs-bot.exe sms
 
 test: lint pc-test z80-test
@@ -217,6 +219,20 @@ $(IMGC): tools/imgc.c third_party/stb/stb_image.h
 	@mkdir -p $(@D)
 	$(CC_PC) $(PC_CFLAGS) -Ithird_party/stb $< -o $@
 
+# Game tiles: tools/tilec draws the brick, ball and icon tiles into
+# src/sms/tile_data.c (checked in, bank 3) whenever the tool or the VRAM
+# layout changes. It rewrites the file only when the tiles change; the stamp
+# records the run.
+TILEC := $(BUILD)/pc/tilec.exe
+TILEC_STAMP := $(BUILD)/tile_data.stamp
+$(TILEC): tools/tilec.c src/sms/gfx.h src/core/*.h $(BUILD)/pc/core/field.o
+	@mkdir -p $(@D)
+	$(CC_PC) $(PC_CFLAGS) -Isrc/sms tools/tilec.c $(BUILD)/pc/core/field.o -o $@
+$(TILEC_STAMP): $(TILEC)
+	$(TILEC) src/sms/tile_data.c
+	@touch $@
+src/sms/tile_data.c: $(TILEC_STAMP) ;
+
 # One run writes both files, and leaves the header alone (date included) when
 # only the picture changed, not its size; the stamp records the run.
 TITLE_STAMP := $(BUILD)/title_image.stamp
@@ -338,7 +354,7 @@ $(SMSLIB_LIB): $(SMSLIB_OBJ)
 # stays in bank 0. Their public functions are marked BB_BANKED (bb_types.h).
 SMS_BANK1_SRC := src/core/bignum.c src/core/economy.c src/core/field_build.c src/core/levels.c src/core/autoplay.c src/core/seek.c
 SMS_BANK2_SRC := src/core/prestige.c src/sms/flash.c src/sms/menu.c src/sms/tiles.c src/core/save.c src/sms/savegame.c
-SMS_BANK3_SRC := src/core/world_setup.c src/core/level_data.c src/core/level_balance.c src/core/stage_table.c src/sms/title.c src/sms/title_image.c
+SMS_BANK3_SRC := src/core/world_setup.c src/sms/tile_data.c src/core/level_data.c src/core/level_balance.c src/core/stage_table.c src/sms/title.c src/sms/title_image.c
 SMS_BANKED_HDR := $(SMS_BANK1_SRC:.c=.h) $(SMS_BANK2_SRC:.c=.h) $(SMS_BANK3_SRC:.c=.h)
 # only the debug ROM's auto-buy uses the bot
 SMS_DEBUG_ONLY := src/core/autoplay.c
@@ -375,6 +391,16 @@ ifeq ($(EMU),mesen)
 else
 	"$(EMULICIOUS)" -set SMSPAL=$(if $(filter pal,$(TV)),true,false) "$(abspath $(SMS_DIR)/bustinballs.sms)" &
 endif
+
+# Frame timing in Mesen 2 (design.md section 4 "Frame timing"): the debug
+# ROM from a new game, skipped to STAGE (default 90) with BALLS owned balls
+# (default 255), TV=ntsc|pal. Prints a report every 30 s of play; takes
+# about two minutes.
+STAGE ?= 90
+BALLS ?= 255
+timing:
+	$(MAKE) --no-print-directory sms DEBUG=1
+	@sh tools/mesen/timing.sh "$(MESEN)" "$(abspath $(BUILD)/sms-debug/bustinballs.sms)" 	  $(BUILD)/sms-debug/bustinballs.map $(TV) $(STAGE) $(BALLS)
 
 # Keeps the *.sav files: Emulicious stores the game's save next to the ROM.
 clean:

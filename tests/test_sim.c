@@ -33,8 +33,17 @@ static void test_field_hits(void)
 
     field_clear(f);
     (void)field_add_brick(f, 4, 2, BRICK_LARGE, BI_CASH);
+    /* a field being built is redrawn whole, so its bricks aren't queued */
+    CHECK(f->redraw_all);
     while (field_take_dirty(f, &idx)) n++;
-    CHECK_EQ16(n, 1);
+    CHECK_EQ16(n, 0);
+    field_dirty_reset(f);                           /* the full redraw is done */
+    (void)field_add_brick(f, 10, 2, BRICK_SMALL, 0);
+    while (field_take_dirty(f, &idx)) n++;
+    CHECK_EQ16(n, 1);                               /* later additions are queued */
+    field_clear(f);
+    (void)field_add_brick(f, 4, 2, BRICK_LARGE, BI_CASH);
+    field_dirty_reset(f);
 
     CHECK(!field_hit(f, 0, 0x4000u));
     CHECK_EQ16(f->bricks[0].hp, 0xBFFFu);

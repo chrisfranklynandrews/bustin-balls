@@ -136,8 +136,11 @@ static void sound_step(void)
    step cuts the current note one frame short, unheard, so keep every effect
    step at 2 frames or more (a 1-frame step could be skipped). */
 static bool pal_catchup;
+volatile uint8_t sound_vblanks;
+
 static void sound_frame(void)
 {
+    sound_vblanks++;
     static uint8_t div = 0;
 
     sound_step();
