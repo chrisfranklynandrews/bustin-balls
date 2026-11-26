@@ -157,9 +157,14 @@ static void wall_bounce(World *w, Ball *b, bool x_axis)
 }
 
 /*
- * The hot path: ~2,500 Z80 T-states per ball under SDCC (design.md §4).
- * Candidate for a hand-written Z80 version if profiling the real game says so.
+ * The hot path. On Z80 (SDCC) the common case is hand-written assembly,
+ * step_ball_z80 below; this C version is the reference, used on the PC and
+ * with -DBB_STEP_C. The PC-vs-Z80 cross-check tests compare the asm with gcc's
+ * build of it, and `make z80-test` also runs the simulation tests against
+ * SDCC's build of it.
+ * Under SDCC it cost about 2,800 T-states a ball (design.md section 4).
  */
+#if !defined(__SDCC_z80) || defined(BB_STEP_C)
 static void step_ball(World *w, Ball *b)
 {
     Field *f = &w->field;
@@ -204,6 +209,220 @@ static void step_ball(World *w, Ball *b)
         }
     }
 }
+#else
+#include <stddef.h>
+
+/*
+ * step_ball in Z80 assembly (Phase 10, design.md section 4 "Frame timing").
+ * Per axis: n = pos + v, edge = n +/- BALL_R, and if the edge is inside the
+ * field and its cell is empty, pos = n. That's most steps. A brick or a wall
+ * goes to the C functions below, which do exactly what step_ball does, so
+ * the result is the same bit for bit (the cross-check tests prove it).
+ * The asm relies on this layout:
+ */
+_Static_assert(offsetof(Ball, x) == 0 && offsetof(Ball, y) == 2 &&
+               offsetof(Ball, vx) == 4 && offsetof(Ball, vy) == 6, "Ball layout (step_ball_z80)");
+_Static_assert(GRID_W == 24u && GRID_H == 24u && CELL_UNITS == 256 && BALL_R == 64,
+               "field geometry (step_ball_z80)");
+_Static_assert(BRICK_NONE == 0xFFu, "empty cell = 0xFF: the asm tests it with inc a (step_ball_z80)");
+
+/* Shared with the asm, so not static (the asm names them); world_ prefix
+   to keep them out of the way of the rest of the program. */
+static World *step_w;
+uint8_t *world_step_cells;      /* &step_w->field.cells[0][0] */
+uint8_t world_step_idx;         /* the brick step_ball_z80 found */
+
+/* Slow paths, called from the asm with the ball in HL: the calling
+   convention is pinned, not left to the compiler's default. */
+void world_step_cell_x(Ball *b) __sdcccall(1);
+void world_step_cell_y(Ball *b) __sdcccall(1);
+void world_step_wall_x(Ball *b) __sdcccall(1);
+void world_step_wall_y(Ball *b) __sdcccall(1);
+
+void world_step_cell_x(Ball *b) __sdcccall(1)
+{
+    hit(step_w, b, world_step_idx);
+    b->vx = (int16_t)-b->vx;
+}
+
+void world_step_cell_y(Ball *b) __sdcccall(1)
+{
+    hit(step_w, b, world_step_idx);
+    b->vy = (int16_t)-b->vy;
+}
+
+void world_step_wall_x(Ball *b) __sdcccall(1)
+{
+    int16_t n = (int16_t)(b->x + b->vx);
+    int16_t edge = (int16_t)(b->vx > 0 ? n + BALL_R : n - BALL_R);
+    uint8_t idx = step_w->field.cells[(uint8_t)((uint16_t)b->y >> 8)][edge < 0 ? 0u : GRID_W - 1u];
+
+    b->vx = (int16_t)-b->vx;
+    if (idx != BRICK_NONE) hit(step_w, b, idx);
+    else wall_bounce(step_w, b, true);
+}
+
+void world_step_wall_y(Ball *b) __sdcccall(1)
+{
+    int16_t n = (int16_t)(b->y + b->vy);
+    int16_t edge = (int16_t)(b->vy > 0 ? n + BALL_R : n - BALL_R);
+    uint8_t idx = step_w->field.cells[edge < 0 ? 0u : GRID_H - 1u][(uint8_t)((uint16_t)b->x >> 8)];
+
+    b->vy = (int16_t)-b->vy;
+    if (idx != BRICK_NONE) hit(step_w, b, idx);
+    else wall_bounce(step_w, b, false);
+}
+
+/* b in HL. Uses AF, BC, DE, HL (not IX, IY); (sp) holds b, then n. */
+static void step_ball_z80(Ball *b) __naked __sdcccall(1)
+{
+    (void)b;
+    __asm
+    push    hl              ; (sp) = b
+    ; ---- X axis: row = high byte of y, col = high byte of the edge
+    ld      e, (hl)
+    inc     hl
+    ld      d, (hl)         ; de = x
+    inc     hl
+    inc     hl
+    ld      b, (hl)         ; b = row
+    inc     hl
+    ld      a, (hl)
+    inc     hl
+    ld      h, (hl)
+    ld      l, a            ; hl = vx
+    ld      a, h
+    or      a, a
+    jp      m, 1$           ; vx < 0
+    or      a, l
+    jr      z, 1$           ; vx == 0 counts as "not > 0", as in C
+    add     hl, de          ; n = x + vx
+    push    hl              ; (sp) = n
+    ld      de, #64
+    add     hl, de          ; edge = n + BALL_R
+    jr      2$
+1$:
+    add     hl, de          ; n = x + vx
+    push    hl              ; (sp) = n
+    ld      de, #64
+    or      a, a
+    sbc     hl, de          ; edge = n - BALL_R
+2$:
+    ld      a, h
+    cp      a, #24          ; edge >= 24 cells, or negative (as unsigned)
+    jr      nc, 5$          ; -> the wall
+    ld      e, a            ; e = col
+    ld      l, b
+    ld      h, #0
+    add     hl, hl
+    add     hl, hl
+    add     hl, hl          ; row * 8
+    ld      c, l
+    ld      b, h
+    add     hl, hl          ; row * 16
+    add     hl, bc          ; row * 24
+    ld      d, #0
+    add     hl, de
+    ld      bc, (_world_step_cells)
+    add     hl, bc
+    ld      a, (hl)         ; the cell
+    inc     a
+    jr      nz, 4$          ; not BRICK_NONE: a brick
+    pop     de              ; n
+    pop     hl              ; b
+    push    hl
+    ld      (hl), e
+    inc     hl
+    ld      (hl), d         ; b->x = n
+    jr      6$
+4$:
+    dec     a
+    ld      (_world_step_idx), a
+    pop     hl              ; drop n
+    pop     hl
+    push    hl              ; hl = b
+    call    _world_step_cell_x
+    jr      6$
+5$:
+    pop     hl              ; drop n
+    pop     hl
+    push    hl              ; hl = b
+    call    _world_step_wall_x
+6$:
+    ; ---- Y axis: row = high byte of the edge, col = high byte of x (moved)
+    pop     hl
+    push    hl              ; hl = b
+    inc     hl
+    ld      c, (hl)         ; c = col
+    inc     hl
+    ld      e, (hl)
+    inc     hl
+    ld      d, (hl)         ; de = y
+    inc     hl
+    inc     hl
+    inc     hl              ; -> vy
+    ld      a, (hl)
+    inc     hl
+    ld      h, (hl)
+    ld      l, a            ; hl = vy
+    ld      a, h
+    or      a, a
+    jp      m, 7$
+    or      a, l
+    jr      z, 7$
+    add     hl, de          ; n = y + vy
+    push    hl
+    ld      de, #64
+    add     hl, de
+    jr      8$
+7$:
+    add     hl, de
+    push    hl
+    ld      de, #64
+    or      a, a
+    sbc     hl, de
+8$:
+    ld      a, h
+    cp      a, #24
+    jr      nc, 10$
+    ld      l, a            ; row
+    ld      h, #0
+    add     hl, hl
+    add     hl, hl
+    add     hl, hl
+    ld      e, l
+    ld      d, h            ; row * 8
+    add     hl, hl
+    add     hl, de          ; row * 24
+    ld      e, c
+    ld      d, #0
+    add     hl, de
+    ld      de, (_world_step_cells)
+    add     hl, de
+    ld      a, (hl)
+    inc     a
+    jr      nz, 9$
+    pop     de              ; n
+    pop     hl              ; b
+    inc     hl
+    inc     hl
+    ld      (hl), e
+    inc     hl
+    ld      (hl), d         ; b->y = n
+    ret
+9$:
+    dec     a
+    ld      (_world_step_idx), a
+    pop     hl              ; drop n
+    pop     hl              ; b
+    jp      _world_step_cell_y
+10$:
+    pop     hl
+    pop     hl
+    jp      _world_step_wall_y
+    __endasm;
+}
+#endif
 
 void world_step(World *w)
 {
@@ -214,7 +433,13 @@ void world_step(World *w)
        per tick - checked once here rather than per ball. */
     i = (uint8_t)((uint8_t)(0u - (uint8_t)w->tick) & (SEEK_PERIOD - 1u));
     if (i < w->nballs && w->balls[i].type == BALL_SEEKING) world_seek(w, &w->balls[i]);
+#if !defined(__SDCC_z80) || defined(BB_STEP_C)
     for (i = 0; i < w->nballs; i++) step_ball(w, &w->balls[i]);
+#else
+    step_w = w;
+    world_step_cells = &w->field.cells[0][0];
+    for (i = 0; i < w->nballs; i++) step_ball_z80(&w->balls[i]);
+#endif
     emit_hidden(w);
     w->tick++;
 }

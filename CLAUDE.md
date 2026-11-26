@@ -19,12 +19,12 @@ Incremental brick-breaker for Sega Master System (later Amiga). Read `docs/desig
 - Big numbers (`bignum.h`) are for the economy only — never per hit or per ball. Format on change only, and cache the string.
 - Every new piece of simulation code gets a PC-vs-Z80 cross-check test (seeded run → checksum). One already caught an SDCC miscompile (`docs/sdcc-bugs/`). Avoid `uint32_t x <<= 8` on stack variables.
 - SDCC is 4.6.0 #16555 (stable). Known miscompiles are in `docs/sdcc-bugs/README.md`; the `uint32 <<= 8` one is still present in 4.6.0. SMS-side code isn't covered by the cross-check, so when SMS output looks wrong, inspect the generated asm (`sdcc -S`) early.
-- No platform headers in core. Platform code goes in `src/sms/` and `src/pc/`.
+- No platform headers in core. Platform code goes in `src/sms/` and `src/pc/`. Exception: Z80 assembly that replaces a core hot path stays in core next to its C reference (`step_ball_z80` in world.c, under `__SDCC_z80`), so the Z80 tests run it.
 
 ## SMS notes
 - SMSlib is compiled from the submodule's source into `build/smslib` (the prebuilt .lib's calling convention doesn't match SDCC 4.5). Don't modify files inside `third_party/devkitSMS`.
 - NTSC is the reference platform: frame budget 16.67 ms (about 59,700 T). Real-ball pool is 12 (`MAX_BALLS`).
-- No hand-written Z80 assembly until the game design settles (user decision).
+- Hand-written Z80 assembly: `step_ball` (world.c `step_ball_z80`, user decision in Phase 10). Rules for any more: only where `make timing` shows the need; keep the C version as the reference (`-DBB_STEP_C`-style switch) so the PC-vs-Z80 goldens compare them; hard cases may call back into C. The real-ball pool stays at 12 (user: no fewer).
 - Keep `--nmos-z80` in `SMS_CFLAGS`: without it `__critical` can leave interrupts off for good (NMOS `ld a,i` bug) and the game freezes waiting for VBlank. But don't use `__critical` at all: with `--nmos-z80`, SDCC 4.6.0 miscompiles parameters used inside it (`docs/sdcc-bugs/` #3, the Phase 9-10 sound bug).
 - `make timing` (TV=pal, STAGE=n, BALLS=n) measures the debug ROM's frame timing in Mesen headless (design.md §4 "Frame timing"); use it before and after performance work. The debug ROM marks main-loop sections in `prof_mark` (game.h `MK_*`).
 - `make run EMU=mesen` (Mesen 2) randomises power-on RAM and warns on uninitialised reads; its `--testRunner` runs Lua scripts headless (`emu.read`, memory/exec callbacks; registers as `cpu.ixh`/`cpu.ixl`). `emu.exit` doesn't end the process, so wrap runs in `timeout`.

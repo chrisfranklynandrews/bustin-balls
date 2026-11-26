@@ -296,9 +296,21 @@ $(BUILD)/z80test/test_part2.ihx: $(BUILD)/z80test/tests/test_main_p2.rel $(Z80T_
 	$(SDCC) -mz80 --data-loc 0xC000 $^ -o $@
 	@sh tools/check-map.sh $(BUILD)/z80test/test_part2.map
 
-z80-test: $(BUILD)/z80test/test_part1.ihx $(BUILD)/z80test/test_part2.ihx
-	@echo "== core tests (Z80/sdcc under ucsim), part 1 and part 2"
-	@ok=0; for p in 1 2; do \
+# Part 1 (the simulation tests) again with SDCC's build of the C step_ball
+# (-DBB_STEP_C) instead of the asm one, so the C reference is compiled and
+# checked by SDCC too (design.md section 4 "Frame timing").
+$(BUILD)/z80test/world_stepc.rel: src/core/world.c src/core/*.h
+	@mkdir -p $(@D)
+	$(SDCC) $(Z80_CFLAGS) -DBB_STEP_C -c $< -o $@
+
+$(BUILD)/z80test/test_part1c.ihx: $(BUILD)/z80test/tests/test_main_p1.rel $(Z80T_PART1) \
+		$(filter-out %/core/world.rel,$(Z80T_COMMON)) $(BUILD)/z80test/world_stepc.rel
+	$(SDCC) -mz80 --data-loc 0xC000 $^ -o $@
+	@sh tools/check-map.sh $(BUILD)/z80test/test_part1c.map
+
+z80-test: $(BUILD)/z80test/test_part1.ihx $(BUILD)/z80test/test_part2.ihx $(BUILD)/z80test/test_part1c.ihx
+	@echo "== core tests (Z80/sdcc under ucsim): part 1, part 2, part 1 with the C step_ball"
+	@ok=0; for p in 1 2 1c; do \
 	  $(UCSIM) -q -I 'if=outputs[0xff]' -G $(BUILD)/z80test/test_part$$p.ihx < /dev/null 2>&1 | tr -d '\r' \
 	    | grep -vE '^(uCsim|This is free software|under certain conditions)' > $(BUILD)/z80test/out$$p.txt; \
 	  cat $(BUILD)/z80test/out$$p.txt; \

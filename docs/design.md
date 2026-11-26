@@ -228,9 +228,12 @@ ucsim ticks ≈ Z80 T-states. One NTSC frame is about **59,700 T** (3.58 MHz / 6
 | `bn_mul` | 17,700 | 30% |
 | `bn_format` (below 2³²) | ~18,700 | 31% |
 | `bn_format` (large) / `bn_pow10` | ~90,000–100,000 | 150–170% |
-| **One ball step** (`world_step` ÷ balls) | **~2,500** | **4.2%** |
-| `world_step`, 12 real balls (Phase 7) | 34,700 | 58% |
-| `world_step`, 12 real + hidden hits to 255 owned (Phase 7) | 51,150 | 86% |
+| **One ball step** (`world_step` ÷ balls), C (Phase 2-9) | **~2,500-2,800** | **4.2-4.7%** |
+| **One ball step**, asm `step_ball` (Phase 10) | **~1,300** | **2.2%** |
+| `world_step`, 12 real balls (Phase 7, C) | 34,700 | 58% |
+| `world_step`, 12 real + hidden hits to 255 owned (Phase 7, C) | 51,150 | 86% |
+| `world_step`, 12 real balls (Phase 10, asm `step_ball`) | 15,630 | 26% |
+| `world_step`, 12 real + hidden hits to 255 owned (Phase 10, asm) | 34,127 | 57% |
 | `world_seek` re-aim / with a new target | 9,435 / 10,563 | 16% / 18% |
 | `save_unpack`, late game (stage 150, 250 balls bought) | 1,143,672 | about 0.3 s |
 | `save_pack`, same game (into RAM; the SRAM copy adds ~16,000) | 228,670 | 383%: about 3.8 frames |
@@ -243,9 +246,10 @@ ucsim ticks ≈ Z80 T-states. One NTSC frame is about **59,700 T** (3.58 MHz / 6
 
 ### Frame timing — measured in Mesen (Phase 10)
 `make timing` (TV=pal, STAGE=n, BALLS=n; `tools/mesen/`) runs the debug ROM headless in Mesen 2: a Lua script plays the pad from a new game (NEXT STAGE to stage 90, 255 free balls, cash) and measures every main-loop pass in CPU cycles from the VBlank that woke it to its next wait. The debug ROM writes section numbers to `prof_mark` (game.h `MK_*`), so each pass is split by section; the VBlank interrupt is charged separately. Mesen's counter is T-states: exactly 59,736 between NTSC VBlanks and 71,364 on PAL.
-- **Late game is over budget (both TV systems).** Stage 90, 256 owned, 12 real: a pass with a tick costs about 60k on average against NTSC's 59,736, so **about 85% of passes overrun and the game runs at about 32 passes a second, roughly half speed**. PAL overruns too (40-88%): it ticks every frame. Average costs per pass: `world_step` 41.7k (33.6k for the 12 real balls, the rest hidden hits; `make z80-bench`: 51.9k with hidden balls up to 255), `draw_balls` 9.1k (about 700 T a sprite: SDCC keeps the loop's pointers in stack slots), HUD 2.1k, VBlank interrupt (sound) 1.7k, SAT copy 1.4k, the rest about 4k. Phase 3's "78% of a frame at 255 owned" was measured before Seeking, sprites, sound and the panel; nobody measured again since.
+- **Before Phase 10's asm `step_ball`, late game was over budget (both TV systems).** Stage 90, 256 owned, 12 real: a pass with a tick costs about 60k on average against NTSC's 59,736, so **about 85% of passes overran and the game ran at about 32 passes a second, roughly half speed** (fixed: see below). PAL overruns too (40-88%): it ticks every frame. Average costs per pass: `world_step` 41.7k (33.6k for the 12 real balls, the rest hidden hits; `make z80-bench`: 51.9k with hidden balls up to 255), `draw_balls` 9.1k (about 700 T a sprite: SDCC keeps the loop's pointers in stack slots), HUD 2.1k, VBlank interrupt (sound) 1.7k, SAT copy 1.4k, the rest about 4k. Phase 3's "78% of a frame at 255 owned" was measured before Seeking, sprites, sound and the panel; nobody measured again since.
 - **Stage clear hitch:** `econ_next_stage` at stage 90 cost 1.03M T (17 frames); now 0.81M (`make z80-bench` ops 26-32): `field_clear` by memset (63k -> 15k), `field_add_brick` from a cell pointer instead of 2D indexing and without queueing bricks a full redraw covers anyway (layouts 242-334k -> 136-194k), and the layout pick cached for its second call (46k -> 3k). Left: the bignum economy (12 `hp_units_per_hit` divisions 195k; `stage_step`, `calc_level`, `calc_paid` about 220k), which can't change without changing how values round (goldens, balance).
-- **To fix the per-tick budget:** about 5k a tick pass would bring most passes under a frame. The options are a hand-written Z80 `step_ball` (the obvious one since Phase 2, 3-5x on the 33.6k), fewer real balls (changes the simulation and balance) or C rewrites, which gain little under SDCC (draw_balls' rewrite didn't). Open: the user's call on assembly.
+- **Fixed (Phase 10): `step_ball` in Z80 assembly** (user decision; fewer real balls was ruled out: 12 is already fewer than hoped). The common case per axis (move, wall check, cell lookup, store) is hand-written (`step_ball_z80` in world.c); bricks and walls call small C functions that do exactly what the C `step_ball` does. The C version stays as the reference for the PC and `-DBB_STEP_C`; the Z80 tests run the assembly, so the PC-vs-Z80 goldens prove the two identical. `world_step` 33.6k -> 15.6k T for 12 real balls, 51.9k -> 34.1k with hidden balls (`make z80-bench`). In the game (`make timing`, stage 90, 256 owned): **NTSC 57.3 passes a second (was 32), 4-5% overrun; PAL 47.6 of 50, 5%.** The overruns left are nearly all HUD refreshes that format the big cash number (about 50k T, three times a second) on top of a pass; formatting faster, or splitting it over frames, would remove most of them.
+- Next candidates if needed: the hidden hits (`emit_hidden`, about 18k a tick at 255 owned), `draw_balls` (about 9k: 700 T a sprite under SDCC), and big-number formatting.
 
 ### Rules that follow from the numbers
 1. **No bignum maths per hit or per ball.** See the HP-fraction design above.
