@@ -23,45 +23,177 @@ static const BigNum pow10_2k[15] = {
 };
 
 /*
- * Decimal digit extraction by repeated subtraction. 32-bit division is very
- * slow on the Z80 (~8k T-states per call under SDCC), so display code avoids it.
+ * Z80 assembly (Phase 10, design.md section 4 "Frame timing"): the two
+ * 32-bit loops behind display formatting. SDCC's 32-bit code made one HUD
+ * cash refresh cost 50-80k T. The C versions are the reference, used on the
+ * PC and with -DBB_C_REF; `make z80-test` runs the tests against both.
  */
-static const uint32_t dec_pow32[10] = {
-    1000000000uL, 100000000uL, 10000000uL, 1000000uL, 100000uL,
-    10000uL, 1000uL, 100uL, 10uL, 1uL
-};
+#if defined(__SDCC_z80) && !defined(BB_C_REF)
+#define BN_ASM 1
+#endif
+
+/* *v /= d and returns the remainder. d must be 1..0x7FFF. */
+#ifdef BN_ASM
+static uint16_t divmod16(uint32_t *v, uint16_t d) __naked __sdcccall(1)
+{
+    /* v in HL, d in DE, remainder returned in DE. Restoring division a
+       byte at a time from the top; the quotient byte goes back in place.
+       The carry out of each step is the complement of the quotient bit. */
+    (void)v;
+    (void)d;
+    __asm
+    push    ix
+    push    hl
+    pop     ix
+    inc     ix
+    inc     ix
+    inc     ix              ; ix -> top byte
+    ld      hl, #0          ; remainder
+    ld      c, #4
+1$:
+    ld      a, 0 (ix)
+    ld      b, #8
+2$:
+    rla                     ; next dividend bit out, last quotient bit in
+    adc     hl, hl          ; remainder < 0x8000, so no carry out
+    sbc     hl, de
+    jr      nc, 3$
+    add     hl, de          ; too small: restore (sets carry)
+3$:
+    djnz    2$
+    rla
+    cpl
+    ld      0 (ix), a
+    dec     ix
+    dec     c
+    jr      nz, 1$
+    ex      de, hl
+    pop     ix
+    ret
+    __endasm;
+}
+#else
+static uint16_t divmod16(uint32_t *v, uint16_t d)
+{
+    uint32_t q = *v;
+    uint16_t r = 0;
+    uint8_t i;
+
+    for (i = 0; i < 32u; i++) {
+        r = (uint16_t)((uint16_t)(r << 1) | (uint16_t)(q >> 31));
+        q <<= 1;
+        if (r >= d) {
+            r = (uint16_t)(r - d);
+            q |= 1u;
+        }
+    }
+    *v = q;
+    return r;
+}
+#endif
+
+/* Powers of ten bn_to_sci keeps (HUD cash, PP, diamonds, a price). */
+#define SCI_CACHE 4u
+
 static const uint16_t dec_pow16[5] = { 10000u, 1000u, 100u, 10u, 1u };
+
+/* w as exactly 5 decimal digits, leading zeros included (no NUL). */
+#ifdef BN_ASM
+static void digits5(char *out, uint16_t w) __naked __sdcccall(1)
+{
+    /* out in HL, w in DE. Each digit: add -10^k until it borrows, then
+       undo the last one (the classic Z80 number-to-decimal loop). */
+    (void)out;
+    (void)w;
+    __asm
+    ex      de, hl          ; hl = w, de = out
+    ld      bc, #-10000
+    call    1$
+    ld      bc, #-1000
+    call    1$
+    ld      bc, #-100
+    call    1$
+    ld      c, #-10         ; b is still 0xFF
+    call    1$
+    ld      a, l
+    add     a, #0x30
+    ld      (de), a
+    ret
+1$:
+    ld      a, #0x2F        ; '0' - 1
+2$:
+    inc     a
+    add     hl, bc
+    jr      c, 2$
+    sbc     hl, bc          ; carry is clear: this adds 10^k back
+    ld      (de), a
+    inc     de
+    ret
+    __endasm;
+}
+#else
+static void digits5(char *out, uint16_t w)
+{
+    uint8_t i;
+
+    for (i = 0; i < 4u; i++) {
+        uint16_t p = dec_pow16[i];
+        char dgt = '0';
+        while (w >= p) { w = (uint16_t)(w - p); dgt++; }
+        out[i] = dgt;
+    }
+    out[4] = (char)('0' + w);
+}
+#endif
+
+/* w in decimal: at least 4 digits if pad4 (exactly 4 for w < 10000), else
+   no leading zeros. Never drops a digit. */
+static uint8_t dec16(char *out, uint16_t w, bool pad4)
+{
+    char t[5];
+    uint8_t i = 0, n = 0;
+
+    digits5(t, w);
+    if (pad4) {
+        if (t[0] == '0') i = 1;
+    } else {
+        while (i < 4u && t[i] == '0') i++;
+    }
+    for (; i < 5u; i++) out[n++] = t[i];
+    return n;
+}
 
 /* Writes v in decimal (no NUL, no leading zeros) and returns the digit count (1..10). */
 static uint8_t dec_digits(char *out, uint32_t v)
 {
-    uint8_t n = 0, i;
-    char dgt;
+    uint16_t lo, mid;
+    uint8_t n = 0;
 
-    if (v <= 0xFFFFu) {
-        uint16_t w = (uint16_t)v;
-        for (i = 0; i < 5u; i++) {
-            uint16_t p = dec_pow16[i];
-            dgt = '0';
-            while (w >= p) { w = (uint16_t)(w - p); dgt++; }
-            if (n || dgt != '0' || i == 4u) out[n++] = dgt;
-        }
-    } else {
-        for (i = 0; i < 10u; i++) {
-            uint32_t p = dec_pow32[i];
-            dgt = '0';
-            while (v >= p) { v -= p; dgt++; }
-            if (n || dgt != '0') out[n++] = dgt;
-        }
-    }
-    return n;
+    if (v <= 0xFFFFu) return dec16(out, (uint16_t)v, false);
+    lo = divmod16(&v, 10000u);
+    mid = divmod16(&v, 10000u);                     /* v is now 0..42 */
+    if (v) n = dec16(out, (uint16_t)v, false);
+    n = (uint8_t)(n + dec16(&out[n], mid, n != 0u)); /* v >= 65536: mid > 0 if v was 0 */
+    return (uint8_t)(n + dec16(&out[n], lo, true));
 }
 
-/* First four digits of a decimal string as a number. */
-static uint16_t lead4(const char *d)
+/* 10^4 .. 10^9, for counting digits */
+static const uint32_t dec_pow32[6] = { 10000uL, 100000uL, 1000000uL, 10000000uL, 100000000uL, 1000000000uL };
+
+/* v >= 1000: its first four digits as a number (truncated); *n = its digit
+   count. Without writing the digits out: one or two divisions. */
+static uint16_t lead4(uint32_t v, uint8_t *n)
 {
-    return (uint16_t)((uint16_t)(d[0] - '0') * 1000u + (uint16_t)(d[1] - '0') * 100u
-                      + (uint16_t)(d[2] - '0') * 10u + (uint16_t)(d[3] - '0'));
+    uint8_t k = 4;
+
+    while (k < 10u && v >= dec_pow32[k - 4u]) k++;
+    *n = k;
+    if (k > 8u) {
+        (void)divmod16(&v, 10000u);
+        k = (uint8_t)(k - 4u);
+    }
+    if (k > 4u) (void)divmod16(&v, dec_pow16[8u - k]);   /* 10^(k-4) */
+    return (uint16_t)v;
 }
 
 void bn_zero(BigNum *r) BB_BANKED
@@ -262,40 +394,141 @@ void bn_pow10(BigNum *r, uint16_t n) BB_BANKED
  * floor(a / p), saturating to 0xFFFFFFFF when the quotient needs more than 32 bits.
  * Restoring long division on normalised mantissas.
  */
-uint32_t bn_div_u32(const BigNum *a, const BigNum *p) BB_BANKED
+/* bn_div_u32's loop: floor(rem * 2^s / mp), both normalised, s 0..31. */
+typedef struct {
+    uint32_t rem, mp;
+    uint8_t s;
+} DivLoop;
+
+#ifdef BN_ASM
+#include <stddef.h>
+_Static_assert(offsetof(DivLoop, rem) == 0 && offsetof(DivLoop, mp) == 4 &&
+               offsetof(DivLoop, s) == 8, "DivLoop layout (div_loop asm)");
+
+static uint32_t div_loop(const DivLoop *d) __naked __sdcccall(1)
 {
-    uint32_t ma = a->m, mp = p->m;
-    int32_t ea = (int32_t)a->e, ep = (int32_t)p->e;
-    int32_t s;
-    uint32_t q = 0, rem;
+    /* d in HL; q returned in HLDE. rem in HL':HL, mp in BC':BC, q in DE':DE
+       (EXX leaves the flags alone, so carries cross between the halves).
+       Needs interrupt code to leave BC'/DE'/HL' alone: SMSlib's handlers
+       save only the main set, and SDCC's C (sound_frame) never uses them.
+       See the note at SMS_setFrameInterruptHandler in sound.c. */
+    (void)d;
+    __asm
+    ld      e, (hl)
+    inc     hl
+    ld      d, (hl)
+    inc     hl
+    push    de              ; rem low
+    ld      e, (hl)
+    inc     hl
+    ld      d, (hl)
+    inc     hl
+    push    de              ; rem high
+    ld      c, (hl)
+    inc     hl
+    ld      b, (hl)
+    inc     hl              ; bc = mp low
+    ld      e, (hl)
+    inc     hl
+    ld      d, (hl)
+    inc     hl
+    ld      a, (hl)         ; a = s
+    push    de              ; mp high
+    exx
+    pop     bc
+    pop     hl
+    ld      de, #0
+    exx
+    pop     hl
+    ld      de, #0
+    or      a, a            ; carry = the bit shifted out of rem: none yet
+1$:
+    jr      c, 3$           ; rem >= 2^32 > mp: subtract
+    or      a, a
+    sbc     hl, bc
+    exx
+    sbc     hl, bc
+    exx
+    jr      nc, 4$          ; rem >= mp
+    add     hl, bc
+    exx
+    adc     hl, bc
+    exx                     ; restored
+    or      a, a            ; quotient bit 0
+    jr      5$
+3$:
+    or      a, a
+    sbc     hl, bc
+    exx
+    sbc     hl, bc
+    exx                     ; modulo 2^32 this is still exact
+4$:
+    scf                     ; quotient bit 1
+5$:
+    rl      e
+    rl      d
+    exx
+    rl      e
+    rl      d
+    exx                     ; q = q << 1 | bit
+    sub     a, #1
+    jr      c, 6$           ; that was the last step
+    add     hl, hl
+    exx
+    adc     hl, hl
+    exx                     ; rem <<= 1, carry = the bit shifted out
+    jr      1$
+6$:
+    exx
+    push    de
+    exx
+    pop     hl              ; hl = q high, de = q low
+    ret
+    __endasm;
+}
+#else
+static uint32_t div_loop(const DivLoop *d)
+{
+    uint32_t q = 0, rem = d->rem, mp = d->mp;
+    uint8_t s = d->s;
     bool carry = false;
 
-    if (mp == 0u) return 0xFFFFFFFFuL;
-    while (!(ma & TOP_BIT) && ma) { ma <<= 1; ea--; }
-    while (!(mp & TOP_BIT))       { mp <<= 1; ep--; }
-
-    s = ea - ep;
-    if (s < 0 || ma == 0u) return 0u;
-    if (s > 31) return 0xFFFFFFFFuL;  /* ma/mp < 2, so s <= 31 fits 32 bits */
-
-    rem = ma;
     for (;;) {
         q <<= 1;
         if (carry || rem >= mp) {
             rem -= mp;  /* modulo 2^32 this is still exact */
             q |= 1u;
         }
-        if (s-- == 0) break;
+        if (s-- == 0u) break;
         carry = (rem & TOP_BIT) != 0u;
         rem <<= 1;
     }
     return q;
 }
+#endif
+
+uint32_t bn_div_u32(const BigNum *a, const BigNum *p) BB_BANKED
+{
+    DivLoop d;
+    uint8_t sa = 0, sp = 0;             /* normalising shifts (8-bit: cheap on Z80) */
+    int32_t s;
+
+    d.rem = a->m;
+    d.mp = p->m;
+    if (d.mp == 0u) return 0xFFFFFFFFuL;
+    while (!(d.rem & TOP_BIT) && d.rem) { d.rem <<= 1; sa++; }
+    while (!(d.mp & TOP_BIT))           { d.mp <<= 1; sp++; }
+
+    s = ((int32_t)a->e - sa) - ((int32_t)p->e - sp);
+    if (s < 0 || d.rem == 0u) return 0u;
+    if (s > 31) return 0xFFFFFFFFuL;  /* ma/mp < 2, so s <= 31 fits 32 bits */
+    d.s = (uint8_t)s;
+    return div_loop(&d);
+}
 
 void bn_to_sci(const BigNum *a, uint16_t *mant4, uint16_t *exp10) BB_BANKED
 {
     uint16_t d;
-    char dg[10];
     uint8_t n;
 
     if (a->e == 0u) {
@@ -306,27 +539,37 @@ void bn_to_sci(const BigNum *a, uint16_t *mant4, uint16_t *exp10) BB_BANKED
             *exp10 = 0;
             return;
         }
-        n = dec_digits(dg, v);
-        *mant4 = lead4(dg);
+        *mant4 = lead4(v, &n);
         *exp10 = (uint16_t)(n - 1u);
         return;
     }
 
     /*
      * value has L = 32 + e bits, so floor(log10) is about (L-1) * log10(2).
-     * 19728/65536 slightly underestimates log10(2), so d can only be too low;
-     * the loop below corrects it.
+     * 19728/65536 slightly underestimates log10(2), so d can only be too low:
+     * then q has 8 digits instead of 7, and exp10 = d + n - 7 (n from lead4)
+     * corrects it.
      */
     {
-        BigNum p;
+        /* d and 10^(d-6) depend only on e, which a displayed number keeps
+           for a while: cache the last few (e is never 0 here: 0 = empty). */
+        static struct { uint16_t e, d; BigNum p; } cache[SCI_CACHE];
+        static uint8_t next;
         uint32_t q;
-        uint32_t L1 = (uint32_t)a->e + 31u;
+        uint8_t i;
 
-        d = (uint16_t)((L1 * 19728uL) >> 16);   /* d >= 9 here */
-        bn_pow10(&p, (uint16_t)(d - 6u));
-        q = bn_div_u32(a, &p);                  /* 7 or 8 significant digits */
-        n = dec_digits(dg, q);
-        *mant4 = lead4(dg);
+        for (i = 0; i < SCI_CACHE && cache[i].e != a->e; i++) {}
+        if (i == SCI_CACHE) {
+            uint32_t L1 = (uint32_t)a->e + 31u;
+            i = next;
+            next = (uint8_t)((next + 1u) % SCI_CACHE);
+            cache[i].e = a->e;
+            cache[i].d = (uint16_t)((L1 * 19728uL) >> 16);   /* d >= 9 here */
+            bn_pow10(&cache[i].p, (uint16_t)(cache[i].d - 6u));
+        }
+        d = cache[i].d;
+        q = bn_div_u32(a, &cache[i].p);         /* 7 or 8 significant digits */
+        *mant4 = lead4(q, &n);
         *exp10 = (uint16_t)(d + n - 7u);
     }
 }
@@ -341,11 +584,9 @@ void bn_format(char *out, const BigNum *a) BB_BANKED
         return;
     }
     bn_to_sci(a, &mant, &exp10);
-    out[0] = (char)('0' + mant / 1000u);
+    (void)dec16(&out[1], mant, true);               /* mant is 1000..9999 here */
+    out[0] = out[1];
     out[1] = '.';
-    out[2] = (char)('0' + (mant / 100u) % 10u);
-    out[3] = (char)('0' + (mant / 10u) % 10u);
-    out[4] = (char)('0' + mant % 10u);
     out[5] = 'e';
     n = dec_digits(&out[6], exp10);
     out[6u + n] = '\0';
@@ -362,21 +603,21 @@ void bn_format_hud(char *out, const BigNum *a) BB_BANKED
         out[dec_digits(out, a->m)] = '\0';
         return;
     }
-    bn_to_sci(a, &mant, &exp10);                    /* exp10 >= 4 here */
-    dg[0] = (char)('0' + mant / 1000u);
-    dg[1] = (char)('0' + (mant / 100u) % 10u);
-    dg[2] = (char)('0' + (mant / 10u) % 10u);
-    dg[3] = (char)('0' + mant % 10u);
+    bn_to_sci(a, &mant, &exp10);                    /* exp10 >= 4, mant 1000..9999 */
+    (void)dec16(dg, mant, true);
 
     if (exp10 < 27u) {
         /* 1-3 digits before the point, 4 significant in total */
-        point = (uint8_t)(exp10 % 3u + 1u);
+        uint8_t group = 0;
+        point = (uint8_t)exp10;             /* exp10 / 3 and % 3 by subtraction */
+        while (point >= 3u) { point = (uint8_t)(point - 3u); group++; }
+        point++;
         n = 0;
         for (i = 0; i < 4u; i++) {
             if (i == point) out[n++] = '.';
             out[n++] = dg[i];
         }
-        out[n++] = suffix[exp10 / 3u];
+        out[n++] = suffix[group];
         out[n] = '\0';
         return;
     }

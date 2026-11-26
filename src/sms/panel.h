@@ -23,8 +23,5 @@ void panel_reset(void);
 /* Prices or availability changed outside the panel (new run, menu purchases,
    bot purchases): recompute the shop rows. */
 void panel_shop_dirty(void);
-/* A diamond was collected: blink the DIA label (true), or stop a blink and
-   show the label (false, when the menu opens). */
-void panel_diamond(bool on);
 
 #endif

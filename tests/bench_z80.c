@@ -42,6 +42,13 @@ int main(void)
     bn_shl(&b, &b, 60u);                 /* ~1.1e24, different exponent */
     bn_pow10(&big, 75u);
     bn_from_u32(&small, 123456uL);
+#if OP >= 35 && OP <= 39
+    BigNum p17, exact;
+    uint16_t sci_m = 0, sci_e = 0;
+    bn_pow10(&p17, 17u);                 /* what bn_to_sci divides a by */
+    bn_from_u32(&exact, 12345678uL);
+    (void)p17; (void)exact; (void)sci_m; (void)sci_e;
+#endif
     rng_seed(&g, 1u);
     (void)s;
 #if OP == 16
@@ -179,6 +186,20 @@ int main(void)
         level_data_build(&world.field, 4u);      /* a hand-made layout */
 #elif OP == 32
         level_load_test(&world.field, 91u);      /* the procedural layout */
+#elif OP == 33
+        bn_format_hud(s, &a);                    /* ~1.4e23: suffix path */
+#elif OP == 34
+        bn_format_hud(s, &big);                  /* 1e75: "1.00e75" */
+#elif OP == 35
+        bn_pow10(&r, 17u);                       /* bn_to_sci's power for a */
+#elif OP == 36
+        sink32 = bn_div_u32(&a, &p17);           /* and its division */
+#elif OP == 37
+        bn_format_hud(s, &exact);                /* 12345678, exact (e == 0) */
+#elif OP == 38
+        bn_to_sci(&exact, &sci_m, &sci_e);       /* 12345678 */
+#elif OP == 39
+        bn_to_sci(&a, &sci_m, &sci_e);           /* ~1.4e23 */
 #elif OP == 19
         /* Seeking re-aim that first picks a new target */
         world.balls[0].tgt = BRICK_NONE;

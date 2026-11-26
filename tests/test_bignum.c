@@ -252,9 +252,38 @@ static void test_crosscheck(void)
     CHECK_EQ16(ck, 0x75C5);
 }
 
+/* Same for the display path: bn_format_hud, bn_to_sci and bn_div_u32 (Z80
+   assembly since Phase 10; the golden came from the C code before it). */
+static void test_crosscheck_fmt(void)
+{
+    Rng g;
+    BigNum a, b;
+    char s[BN_HUD_LEN];
+    uint16_t i, mant, exp10;
+    uint32_t q;
+    uint8_t j;
+
+    ck = 0;
+    rng_seed(&g, 77u);
+    for (i = 0; i < 400u; i++) {
+        rand_bn(&a, &g);
+        rand_bn(&b, &g);
+        bn_format_hud(s, &a);
+        for (j = 0; s[j]; j++) ck_u16((uint8_t)s[j]);
+        bn_to_sci(&b, &mant, &exp10);
+        ck_u16(mant);
+        ck_u16(exp10);
+        q = bn_div_u32(&a, &b);
+        ck_u16((uint16_t)q);
+        ck_u16((uint16_t)(q >> 16));
+    }
+    CHECK_EQ16(ck, 0xAB9C);
+}
+
 void test_bignum(void)
 {
     test_crosscheck();
+    test_crosscheck_fmt();
     test_basic();
     test_add_sub();
     test_cmp();

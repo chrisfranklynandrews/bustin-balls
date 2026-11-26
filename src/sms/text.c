@@ -38,14 +38,16 @@ void text_blank(uint8_t x, uint8_t y, uint8_t width)
 
 uint8_t text_u16(char *buf, uint16_t v)
 {
-    char tmp[5];
-    uint8_t n = 0, i = 0;
+    /* by repeated subtraction: SDCC's 16-bit / and % cost about 1k T a digit */
+    static const uint16_t pow10[4] = { 10000u, 1000u, 100u, 10u };
+    uint8_t i = 0, k;
 
-    do {
-        tmp[n++] = (char)('0' + v % 10u);
-        v /= 10u;
-    } while (v);
-    while (n) buf[i++] = tmp[--n];
+    for (k = 0; k < 4u; k++) {
+        char d = '0';
+        while (v >= pow10[k]) { v = (uint16_t)(v - pow10[k]); d++; }
+        if (i || d != '0') buf[i++] = d;
+    }
+    buf[i++] = (char)('0' + v);
     buf[i] = '\0';
     return i;
 }
