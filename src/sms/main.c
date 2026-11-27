@@ -298,10 +298,7 @@ static bool simulate(void)
            queue drops (overflow, the last brick of a stage) */
         if (w.field.alive != alive) {
             sound_play(SFX_BREAK);
-            if (w.field.diamonds != dia) {
-                sound_play(SFX_DIAMOND);
-                if (!menu_is_open()) panel_diamond(true);
-            }
+            if (w.field.diamonds != dia) sound_play(SFX_DIAMOND);
             else if (cash_kills() != cash) sound_play(SFX_CASH);
         }
         ticked = true;
@@ -387,7 +384,6 @@ void main(void)
             if (pause) menu_close();
             else menu_frame(pressed);
         } else if (pause) {
-            panel_diamond(false);       /* panel_frame stops while it's open */
             menu_open();
             SMS_initSprites();          /* no balls over the menu */
         } else {

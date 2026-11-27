@@ -77,24 +77,43 @@ void panel_init(void)
 
 void panel_update(bool force)
 {
+    /* As drawn: each value is redrawn only when it changes (number
+       formatting and VDP writes made a refresh cost about 50k T). */
     static BigNum shown_cash, shown_pp, shown_dia;
+    static uint16_t shown_stage, shown_total, shown_cap;
+    static uint16_t shown_owned[BALL_TYPES];
+    static uint8_t shown_unlocked;
     char buf[12];
     uint8_t t, n;
+    uint16_t total = game_owned_total();
 
     hud_bn(1, &run.cash, &shown_cash, force);
     hud_bn(7, &meta.pp, &shown_pp, force);
     hud_bn(9, &meta.diamonds, &shown_dia, force);
-    text_u16_right(PX, 4, PW, run.stage, TEXT_NORMAL);
+    if (force || run.stage != shown_stage) {
+        shown_stage = run.stage;
+        text_u16_right(PX, 4, PW, run.stage, TEXT_NORMAL);
+    }
 
     for (t = 0; t < BALL_TYPES; t++) {
         uint8_t y = (uint8_t)(ROW_TYPES + t);
-        if ((run.mods.unlocked >> t) & 1u) text_u16_right(PX + 4u, y, 4, w.owned[t], TEXT_NORMAL);
+        uint8_t bit = (uint8_t)(1u << t);
+        bool unlocked = (run.mods.unlocked & bit) != 0u;
+        if (!force && w.owned[t] == shown_owned[t] && unlocked == ((shown_unlocked & bit) != 0u))
+            continue;
+        shown_owned[t] = w.owned[t];
+        shown_unlocked = (uint8_t)((shown_unlocked & ~bit) | (unlocked ? bit : 0u));
+        if (unlocked) text_u16_right(PX + 4u, y, 4, w.owned[t], TEXT_NORMAL);
         else text_right(PX + 4u, y, 4, "--", TEXT_DIM);
     }
-    n = text_u16(buf, game_owned_total());
-    buf[n++] = '/';
-    (void)text_u16(&buf[n], run.mods.ball_cap);
-    text_right(PX, 12, PW, buf, TEXT_NORMAL);
+    if (force || total != shown_total || run.mods.ball_cap != shown_cap) {
+        shown_total = total;
+        shown_cap = run.mods.ball_cap;
+        n = text_u16(buf, total);
+        buf[n++] = '/';
+        (void)text_u16(&buf[n], run.mods.ball_cap);
+        text_right(PX, 12, PW, buf, TEXT_NORMAL);
+    }
 
     /* the selected price may have become (un)affordable */
     if (price_state == PS_PRICE && !shop_dirty) {
@@ -232,26 +251,8 @@ void panel_input(uint16_t pressed, uint16_t held)
     }
 }
 
-/* DIA label blink on a diamond: off/on 3 times, toggling every 8 frames;
-   bit 3 of the countdown is the "off" half, so it ends shown. */
-#define DIA_BLINK 48u
-static uint8_t dia_blink;
-
-void panel_diamond(bool on)
-{
-    if (on) dia_blink = DIA_BLINK;
-    else if (dia_blink) {
-        dia_blink = 0;
-        text_at(PX, 8, "DIA", TEXT_NORMAL);
-    }
-}
-
 void panel_frame(void)
 {
-    if (dia_blink && (--dia_blink & 7u) == 0u) {
-        if (dia_blink & 8u) text_blank(PX, 8, 3);
-        else text_at(PX, 8, "DIA", TEXT_NORMAL);
-    }
     /* bulk buys go one purchase per frame, so a MAX buy never stalls the game */
     if (pending) {
         if (buy_one()) {
