@@ -3,7 +3,7 @@
    (Q4.12, 4096 = x1), measured against the procedural layout. */
 #include "level_balance.h"
 
-static const uint16_t scale[18][2] = {
+static const uint16_t scale[20][2] = {
     { 10648u, 16700u },   /* level 1 */
     {  6080u,  2465u },   /* level 2 */
     {  1084u,   797u },   /* level 3 */
@@ -12,21 +12,23 @@ static const uint16_t scale[18][2] = {
     {  5276u,  2472u },   /* level 6 */
     {  2888u,  1958u },   /* level 7 */
     {  2491u,  1974u },   /* level 8 */
-    {  5989u,  5626u },   /* level 9 */
+    {  5989u,  4549u },   /* level 9 */
     {  5488u,  3464u },   /* level 10 */
     {  7749u,  7050u },   /* level 11 */
-    {  2993u,  1895u },   /* level 12 */
-    {  8290u,  7555u },   /* level 13 */
+    {  2993u,  1850u },   /* level 12 */
+    {  8290u,  6527u },   /* level 13 */
     {  2970u,  2784u },   /* level 14 */
-    {  2968u,  2619u },   /* level 15 */
+    {  2968u,  2360u },   /* level 15 */
     {  3514u,  3816u },   /* level 16 */
-    {  1435u,  3748u },   /* level 17 */
+    {  1435u,  3231u },   /* level 17 */
     {  3491u,  4992u },   /* level 18 */
+    {  2584u,  1694u },   /* level 19 */
+    {  2357u,  2045u },   /* level 20 */
 };
 
 void level_balance(uint8_t lv, uint16_t *hp, uint16_t *pay) BB_BANKED
 {
-    if (lv >= 18u) {
+    if (lv >= 20u) {
         *hp = LEVEL_SCALE_ONE;
         *pay = LEVEL_SCALE_ONE;
         return;

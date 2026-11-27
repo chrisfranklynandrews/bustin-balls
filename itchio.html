@@ -1,0 +1,72 @@
+<h2>Bustin' Balls</h2>
+<p><strong>An incremental brick breaker for the Sega Master System.</strong> Bust bricks. Bank cash. Buy more balls.</p>
+
+<p>God damn, I loved my Master System. I saved up for it with my money from washing up at a local cafe, and I can still remember buying it from an independent game shop in Folkestone and coming home with it and two games. Sadly I could only afford <em>Transbot</em> and <em>My Hero</em> at the time, but you can't win 'em all.</p>
+
+<p>Anyway, I'm on a quest to make a game for every system I've ever owned, and this is an idea I've had in mind for a long time, influenced by the incremental and idle mobile games I've played.</p>
+
+<p>It's a ball-and-brick breaker, think Arkanoid, but instead of controlling the paddle, you're in charge of your ball inventory and its upgrades. Being an 8-bit system, I tried to keep it simple: just <strong>power</strong> and <strong>speed</strong> as the in-play upgrades. For the long term, you collect <strong>diamonds</strong> and <strong>prestige</strong>, spending the points you earn on a better start to the next run.</p>
+
+<p>I had hoped for more balls on screen, what with the SMS promising 64 sprites to play with. But with the simulation in full swing, the Z80 can only move 12 of them each frame at full speed. That's okay, though: the simulation behind the game keeps track of every ball you own, up to 256. That's why it sometimes looks like bricks are being bashed by invisible balls. They are!</p>
+
+<h3>Features</h3>
+<ul>
+<li><strong>Up to 256 balls</strong> in play: 12 you can see, the rest hitting bricks behind the scenes.</li>
+<li><strong>Four ball types</strong>, each with its own colour:
+  <ul>
+  <li><strong>Basic</strong> (white): cheap and cheerful. Every run starts with one.</li>
+  <li><strong>Heavy</strong> (magenta): slower, hits much harder.</li>
+  <li><strong>Poison</strong> (green): weakens the bricks it hits, so every ball does more damage to them. Poisoned bricks get a green outline.</li>
+  <li><strong>Seeker</strong> (yellow): steers towards bricks, so no more chasing that last one.</li>
+  </ul>
+</li>
+<li><strong>Speed and power upgrades</strong> for each ball type, plus bulk buying (x10, x20, MAX) once you've earned it.</li>
+<li><strong>Three brick sizes</strong> you can read at a glance: big red, blue and small steel. The smaller the brick, the tougher it is and the more it pays. Gold-edged <strong>cash bricks</strong> pay extra.</li>
+<li><strong>Diamond bricks</strong>: diamonds unlock Heavy, Poison and Seeker balls, then buy permanent <strong>stars</strong> (x1.5 damage) for a ball type.</li>
+<li><strong>Prestige</strong> from stage 25: reset the run for prestige points (PP) and spend them on permanent upgrades: damage, cash, a head start, free starting balls, a bigger ball cap (50 up to 256) and bulk buying.</li>
+<li><strong>20 hand-made layouts</strong> plus a procedural one, shuffled as you climb the stages.</li>
+<li><strong>Numbers that get silly</strong>: K, M, B, T, q, Q, s, S, then scientific notation. There's a glossary in the pause menu.</li>
+<li><strong>Saves automatically</strong>, including when you clear a stage or close the menu.</li>
+<li>Runs on <strong>NTSC and PAL</strong> machines at the same game speed.</li>
+</ul>
+
+<p>There's no music, because I usually turn the music off in this sort of game. I usually turn the sounds off too, but I thought people might want them, so they're optional.</p>
+
+<h3>Controls</h3>
+<p>The game plays itself; you run the shop in the side panel.</p>
+<ul>
+<li><strong>Up / Down</strong>: choose a ball type (BAS, HVY, PSN, SEK).</li>
+<li><strong>Left / Right</strong>: choose what to buy: <strong>BALL+</strong> (another ball), <strong>SPD</strong> (speed), <strong>POW</strong> (power) or <strong>BALL&minus;</strong> (sell one ball for half what it cost).</li>
+<li><strong>Button 1</strong>: buy (or sell). Hold it to keep buying.</li>
+<li><strong>Button 2</strong>: change the bulk amount (x1, x10, x20, MAX), once unlocked.</li>
+<li><strong>Pause</strong>: open the menu. The game keeps running behind it.</li>
+</ul>
+<p>In the menu:</p>
+<ul>
+<li><strong>Left / Right</strong>: change page.</li>
+<li><strong>Up / Down</strong>: choose an item.</li>
+<li><strong>Button 1</strong>: buy or select. Prestiging asks you to press it again to confirm.</li>
+<li><strong>Button 2</strong> or <strong>Pause</strong>: close the menu.</li>
+</ul>
+
+<h3>The pause menu</h3>
+<ul>
+<li><strong>PRESTIGE</strong>: your run, the stage you've reached, your best stage, and how many prestige points a prestige would earn right now. Prestige from here (from stage 25).</li>
+<li><strong>UPGRADES</strong>: the prestige shop, where PP buys permanent upgrades.</li>
+<li><strong>DIAMONDS</strong>: unlock ball types and buy stars.</li>
+<li><strong>OPTIONS</strong>: sound on or off, volume (low, medium, high), screen flashes on or off, and reset game (asks twice).</li>
+<li><strong>GLOSSARY</strong>: what all the abbreviations and number suffixes on screen mean.</li>
+</ul>
+
+<p>Let me know what you think!</p>
+
+<h3>Clear AI attribution</h3>
+<p>I designed this game and made the graphics, but I didn't write a single line of its code. All of the code was written by Claude, Anthropic's AI, working from my design and direction: the game's own engine for the Master System (in C, with hand-written Z80 assembly where speed mattered), which handles the ball physics, the bricks and the rendering, plus the tools used to build it.</p>
+
+<h3>Credits</h3>
+<ul>
+<li>Design and graphics: me.</li>
+<li>Code: Claude (Anthropic).</li>
+<li>Built with <a href="https://github.com/sverx/devkitSMS">devkitSMS / SMSlib</a> by sverx and the <a href="https://sdcc.sourceforge.net/">SDCC</a> compiler.</li>
+<li>Tested in the Emulicious and Mesen emulators.</li>
+</ul>
