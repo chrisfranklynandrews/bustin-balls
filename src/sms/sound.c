@@ -160,6 +160,9 @@ void sound_init(bool pal)
         chan[c].latch = (uint8_t)(c << 5);
         stop(&chan[c]);
     }
+    /* Interrupt code must not use the alternate registers (EXX, EX AF):
+       core asm keeps live values there (bignum.c div_loop), and SMSlib's
+       handler saves only the main set. Plain SDCC C is fine. */
     SMS_setFrameInterruptHandler(sound_frame);
 }
 

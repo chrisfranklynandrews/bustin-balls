@@ -296,21 +296,29 @@ $(BUILD)/z80test/test_part2.ihx: $(BUILD)/z80test/tests/test_main_p2.rel $(Z80T_
 	$(SDCC) -mz80 --data-loc 0xC000 $^ -o $@
 	@sh tools/check-map.sh $(BUILD)/z80test/test_part2.map
 
-# Part 1 (the simulation tests) again with SDCC's build of the C step_ball
-# (-DBB_STEP_C) instead of the asm one, so the C reference is compiled and
-# checked by SDCC too (design.md section 4 "Frame timing").
-$(BUILD)/z80test/world_stepc.rel: src/core/world.c src/core/*.h
-	@mkdir -p $(@D)
-	$(SDCC) $(Z80_CFLAGS) -DBB_STEP_C -c $< -o $@
+# Both parts again with SDCC's builds of the C references (-DBB_C_REF) for
+# the core's Z80 assembly (world.c step_ball, bignum.c's division loops), so
+# the C versions are compiled and checked by SDCC too (design.md section 4
+# "Frame timing").
+Z80T_ASM    := world bignum
+Z80T_CREF   := $(patsubst %,$(BUILD)/z80test/cref/%.rel,$(Z80T_ASM))
+Z80T_COMMON_CREF := $(filter-out $(patsubst %,$(BUILD)/z80test/src/core/%.rel,$(Z80T_ASM)),$(Z80T_COMMON)) $(Z80T_CREF)
 
-$(BUILD)/z80test/test_part1c.ihx: $(BUILD)/z80test/tests/test_main_p1.rel $(Z80T_PART1) \
-		$(filter-out %/core/world.rel,$(Z80T_COMMON)) $(BUILD)/z80test/world_stepc.rel
+$(BUILD)/z80test/cref/%.rel: src/core/%.c src/core/*.h
+	@mkdir -p $(@D)
+	$(SDCC) $(Z80_CFLAGS) -DBB_C_REF -c $< -o $@
+
+$(BUILD)/z80test/test_part1c.ihx: $(BUILD)/z80test/tests/test_main_p1.rel $(Z80T_PART1) $(Z80T_COMMON_CREF)
 	$(SDCC) -mz80 --data-loc 0xC000 $^ -o $@
 	@sh tools/check-map.sh $(BUILD)/z80test/test_part1c.map
 
-z80-test: $(BUILD)/z80test/test_part1.ihx $(BUILD)/z80test/test_part2.ihx $(BUILD)/z80test/test_part1c.ihx
-	@echo "== core tests (Z80/sdcc under ucsim): part 1, part 2, part 1 with the C step_ball"
-	@ok=0; for p in 1 2 1c; do \
+$(BUILD)/z80test/test_part2c.ihx: $(BUILD)/z80test/tests/test_main_p2.rel $(Z80T_PART2) $(Z80T_COMMON_CREF)
+	$(SDCC) -mz80 --data-loc 0xC000 $^ -o $@
+	@sh tools/check-map.sh $(BUILD)/z80test/test_part2c.map
+
+z80-test: $(foreach p,1 2 1c 2c,$(BUILD)/z80test/test_part$(p).ihx)
+	@echo "== core tests (Z80/sdcc under ucsim): parts 1 and 2, then again with the C references (BB_C_REF)"
+	@ok=0; for p in 1 2 1c 2c; do \
 	  $(UCSIM) -q -I 'if=outputs[0xff]' -G $(BUILD)/z80test/test_part$$p.ihx < /dev/null 2>&1 | tr -d '\r' \
 	    | grep -vE '^(uCsim|This is free software|under certain conditions)' > $(BUILD)/z80test/out$$p.txt; \
 	  cat $(BUILD)/z80test/out$$p.txt; \

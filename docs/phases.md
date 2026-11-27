@@ -135,12 +135,13 @@ Not needed: the SMS build runs fast enough in Emulicious to play and judge the g
 - ✅ `make timing`: frame timing of the debug ROM in Mesen, headless and repeatable (design.md §4 "Frame timing"). Findings: late game (256 owned) runs at about half speed on NTSC and PAL; stage clears hitch; boot took 14.7 s.
 - ✅ Boot: tiles drawn at build time (`tools/tilec.c`): 14.7 s -> about 2.8 s to play, with the title held 2 s (design.md §7 "Loading screen").
 - ✅ Stage-clear hitch 1.03M -> 0.81M T (field building, layout pick). The rest is bignum economy maths.
-- ✅ Per-tick budget: `step_ball` in Z80 assembly (user decision; the 12-ball pool stays). Late game (256 owned) NTSC 57 passes a second (was 32), PAL 47.6 of 50; the remaining 4-5% overruns are mostly HUD big-number formatting (design.md §4 "Frame timing").
+- ✅ Per-tick budget: `step_ball` in Z80 assembly (user decision; the 12-ball pool stays). Late game (256 owned) NTSC 57 passes a second (was 32), PAL 47.6 of 50; the remaining 4-5% overruns were mostly the HUD refresh (design.md §4 "Frame timing").
+- ✅ HUD refresh 50k -> 8k T: values redrawn only when they change, cheaper number formatting (Z80 assembly for bignum's division loops). Late game NTSC 59.5 passes a second, PAL 50.0 of 50, under 1% overrun.
 - ✅ Levels: 20 hand-made layouts (user).
 - ✅ Promo: `make shots` (screenshots of the debug ROM in Mesen, headless) and the itch page text (`itchio.html`); box, cartridge, cover and banner art mocked up on a design canvas.
 - Write the README/manual, release the ROM.
 - ✅ PAL (design.md §5 "PAL"): the region is detected at boot and timing steps by 50 or 60 frames per second: same game speed, autosave interval, buy repeat, brick redraw rate and sound effect lengths. The DEBUG page shows the TV system. User-tested in NTSC and PAL (`make run TV=pal`).
-- ✅ Diamond and stage-clear sounds made distinct (twinkle vs fanfare), and the DIA label blinks when a diamond is collected (user request, design.md §7 "Sound"). Approved by the user.
+- ✅ Diamond and stage-clear sounds made distinct (twinkle vs fanfare), (user request, design.md §7 "Sound"). Approved by the user. A DIA label blink was added with it, then removed (user: it looked like a bug).
 - ✅ DEBUG page only in the debug ROM (`make sms DEBUG=1`, `make run DEBUG=1`; design.md §7 "Debug ROM"). The release ROM leaves out the page, profiler, auto-buy and the bot.
 - ✅ Bank 0 room: `world.c` split, its setup half moved to bank 3 (`world_setup.c`): bank 0 free went from 362 bytes to about 3.7KB (design.md §7 "ROM layout").
 

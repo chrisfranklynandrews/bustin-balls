@@ -159,12 +159,12 @@ static void wall_bounce(World *w, Ball *b, bool x_axis)
 /*
  * The hot path. On Z80 (SDCC) the common case is hand-written assembly,
  * step_ball_z80 below; this C version is the reference, used on the PC and
- * with -DBB_STEP_C. The PC-vs-Z80 cross-check tests compare the asm with gcc's
+ * with -DBB_C_REF. The PC-vs-Z80 cross-check tests compare the asm with gcc's
  * build of it, and `make z80-test` also runs the simulation tests against
  * SDCC's build of it.
  * Under SDCC it cost about 2,800 T-states a ball (design.md section 4).
  */
-#if !defined(__SDCC_z80) || defined(BB_STEP_C)
+#if !defined(__SDCC_z80) || defined(BB_C_REF)
 static void step_ball(World *w, Ball *b)
 {
     Field *f = &w->field;
@@ -433,7 +433,7 @@ void world_step(World *w)
        per tick - checked once here rather than per ball. */
     i = (uint8_t)((uint8_t)(0u - (uint8_t)w->tick) & (SEEK_PERIOD - 1u));
     if (i < w->nballs && w->balls[i].type == BALL_SEEKING) world_seek(w, &w->balls[i]);
-#if !defined(__SDCC_z80) || defined(BB_STEP_C)
+#if !defined(__SDCC_z80) || defined(BB_C_REF)
     for (i = 0; i < w->nballs; i++) step_ball(w, &w->balls[i]);
 #else
     step_w = w;
