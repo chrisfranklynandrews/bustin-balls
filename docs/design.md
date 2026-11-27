@@ -193,6 +193,7 @@ Data-driven grids. Mix of abstract patterns (diamonds, spirals, checkerboards, c
   - **What's left:** a level whose bricks a few one-hit balls must find one by one can't be fixed by HP. Checker is still 1.8x for 3 one-hit balls but 0.6x for big loadouts, and most levels sit within 0.8–1.2x.
   - **Measured with the bot (seeds 1–4):** the first-run curve matches the pre-levels baseline from minute 5 on (stage 81 at 20 min, 95 at 60). The first minutes run a little hotter (stage 30 at 2 min, against 24). Prestiging when stuck for 60 s, run 1 ends 1–2 stages further in 12–13 min (14–15 before). The PP-optimal rule's run 1 is shorter (12–19 min, against 17–26), because it sits on a knife edge where stage time slowly crosses 9.5% of the run, and any variance tips it earlier. Long-term progress is the same or slightly faster. No economy retune.
 - **First levels** (hand-typed, to prove the pipeline): Pyramid, Columns, Checker, Diamond Core.
+- **Phase 10: 20 hand-made levels** (the user's, from the editor), all within 0.6-1.8x of the procedural layout's clear time after balancing (`make pc-levels`). Bank 3 has about 860 bytes left, room for about 4 more levels before a bank 4 is needed.
 
 ---
 
@@ -359,7 +360,7 @@ SDCC `__banked` code, following the devkitSMS layout. Only **bank 0 (0x0000–0x
 | 0 (fixed) | crt0, SMSlib, the per-tick simulation (`world`, `field`, `rng`), main loop, `gfx`, `text`, `panel`, `sound` | 3.7KB / 3.5KB |
 | 1 | `bignum`, `economy`, `field_build`, `levels`, `seek`; `autoplay` in the debug ROM only | 2.2KB / 1.1KB (SEGA/SDSC headers sit just below 0x8000) |
 | 2 | `prestige`, `flash`, `menu`, `tiles`, `save`, `savegame` | 4.0KB / 2.8KB |
-| 3 | `world_setup` (world code that runs when something changes, not per tick), `tile_data` (5.1KB of tiles), `level_data`, `level_balance`, `stage_table`, `title`, `title_image` | **1.3KB** |
+| 3 | `world_setup` (world code that runs when something changes, not per tick), `tile_data` (5.1KB of tiles), `level_data`, `level_balance`, `stage_table`, `title`, `title_image` | **0.9KB** (20 levels) |
 
 Free space as of Phase 10 (the build prints it: `Info: [bank0 ...]`). **Bank 3 is nearly full** since the tiles moved there: more levels (about 2 bytes a brick) or a bigger title image will need a bank 4 (the ROM grows from 64KB to 128KB; SMS carts commonly are). History: the stage table moved from bank 2 to bank 3 in Phase 9 for the glossary and the loading screen. In Phase 10 bank 0 was down to 362 bytes; `world.c` was split, and its setup half (`world_init`, `world_new_stage`, ball pool and rebalance, speed/damage/owned setters, `world_checksum`) moved to bank 3 as `world_setup.c`, which freed about 3.4KB. `world_step`, its helpers and `world_set_velocity` stay in bank 0.
 

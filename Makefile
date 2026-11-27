@@ -96,7 +96,7 @@ ifeq ($(MAKECMDGOALS),clean)
 write_if_changed :=
 endif
 
-.PHONY: all test lint pc-test z80-test z80-bench pc-sim pc-calib pc-bot pc-levels stage-table levels sms run timing clean
+.PHONY: shots all test lint pc-test z80-test z80-bench pc-sim pc-calib pc-bot pc-levels stage-table levels sms run timing clean
 all: test pc-sim $(BUILD)/pc/bustinballs-bot.exe sms
 
 test: lint pc-test z80-test
@@ -413,6 +413,15 @@ BALLS ?= 255
 timing:
 	$(MAKE) --no-print-directory sms DEBUG=1
 	@sh tools/mesen/timing.sh "$(MESEN)" "$(abspath $(BUILD)/sms-debug/bustinballs.sms)" 	  $(BUILD)/sms-debug/bustinballs.map $(TV) $(STAGE) $(BALLS)
+
+# Screenshots of the debug ROM in Mesen, headless (STAGE, BALLS, TV as for
+# timing): build/shots/*.png at 1x and 3x. For promo art and docs.
+SHOTS_DIR ?= $(BUILD)/shots
+shots:
+	$(MAKE) --no-print-directory sms DEBUG=1
+	@mkdir -p $(SHOTS_DIR)
+	@sh tools/mesen/timing.sh "$(MESEN)" "$(abspath $(BUILD)/sms-debug/bustinballs.sms)" 	  $(BUILD)/sms-debug/bustinballs.map $(TV) $(STAGE) $(BALLS) screenshots > $(SHOTS_DIR)/shots.txt
+	@python3 tools/mesen/shots2png.py $(SHOTS_DIR)/shots.txt $(SHOTS_DIR) 3
 
 # Keeps the *.sav files: Emulicious stores the game's save next to the ROM.
 clean:

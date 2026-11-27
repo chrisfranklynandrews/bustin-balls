@@ -4,16 +4,18 @@
 # tools/mesen/frame_timing.lua with the addresses and offsets it needs, runs
 # Mesen headless and prints the script's report.
 #
-# Usage: sh tools/mesen/timing.sh mesen.exe rom.sms rom.map ntsc|pal stage balls
+# Usage: sh tools/mesen/timing.sh mesen.exe rom.sms rom.map ntsc|pal stage balls [script]
+# script: frame_timing (default) or screenshots (`make shots`), a .lua in
+# tools/mesen/.
 #
 # Mesen keeps a save per ROM file name (Documents/MesenCE/Saves), so this
 # runs a copy, bb-timing.sms, and deletes its save first: every run starts
 # from a new game, and saves from playing bustinballs.sms in Mesen are left
 # alone.
 set -e
-mesen=$1 rom=$2 map=$3 tv=$4 stage=$5 balls=$6
+mesen=$1 rom=$2 map=$3 tv=$4 stage=$5 balls=$6 script=${7:-frame_timing}
 dir=$(dirname "$rom")
-lua=$dir/frame_timing.lua
+lua=$dir/$script.lua
 copy=$dir/bb-timing.sms
 cp "$rom" "$copy"
 docs=$(powershell.exe -NoProfile -Command "[Environment]::GetFolderPath('MyDocuments')" 2>/dev/null | tr -d '\r')
@@ -38,7 +40,7 @@ sdcc -mz80 --std-c11 -Isrc/core -S tools/mesen/offsets.c -o "$dir/offsets.asm"
     echo "  stage = $(off off_stage), owned = $(off off_owned), nballs = $(off off_nballs) }"
     echo "STAGE = $stage"
     echo "BALLS = $balls"
-    cat tools/mesen/frame_timing.lua
+    cat "tools/mesen/$script.lua"
 } > "$lua"
 
 case $tv in pal) region=Pal ;; *) region=Ntsc ;; esac
