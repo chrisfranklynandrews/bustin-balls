@@ -2,12 +2,13 @@
 
 An incremental (idle) brick-breaker for the **Sega Master System**, with an Amiga 1200 version planned for later. The game rules are portable C shared by every platform; each platform adds its own renderer and input on top.
 
+- Play: [chrisfranklyn.itch.io/bustin-balls](https://chrisfranklyn.itch.io/bustin-balls)
 - Design: [docs/design.md](docs/design.md)
 - Roadmap: [docs/phases.md](docs/phases.md)
 
 ## Playing
 
-Version 1.0 is on itch.io as a `.sms` ROM for any Master System emulator or a flash cart. The player's guide (the concept, features, controls and every pause-menu page) is the itch page text, kept in [itchio.html](itchio.html), and the game opens on its own HELP page at every boot.
+Version 1.0 is on [itch.io](https://chrisfranklyn.itch.io/bustin-balls) as a `.sms` ROM for any Master System emulator or a flash cart. The player's guide (the concept, features, controls and every pause-menu page) is the itch page text, kept in [itchio.html](itchio.html), and the game opens on its own HELP page at every boot.
 
 ## Toolchain (Windows)
 
