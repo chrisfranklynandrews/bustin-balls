@@ -2,7 +2,7 @@
 -- and docs. Run it with `make shots` (STAGE=n, BALLS=n, TV=pal):
 -- tools/mesen/timing.sh prepends ADDR, STAGE and BALLS, like frame_timing.lua.
 --
--- Shots: the loading screen, the pause menu (PRESTIGE page), then the field
+-- Shots: the loading screen, the pause menu (HELP and PRESTIGE pages), then the field
 -- every SHOT_S seconds of play after setup (NEXT STAGE to STAGE, free balls
 -- to BALLS, some cash). Each shot is printed as "shot NAME W H" and H lines
 -- of RRGGBB hex; tools/mesen/shots2png.py turns them into PNGs.
@@ -41,7 +41,7 @@ local function hold(b, n)
   frames(12)
 end
 -- Menu pages, left to right: PRESTIGE UPGRADES DIAMONDS OPTIONS GLOSSARY
--- DEBUG (they wrap). A page opens with the cursor on its first item; the
+-- HELP DEBUG (they wrap). Every boot opens the menu on HELP. A page opens with the cursor on its first item; the
 -- menu reopens on the page it closed on. DEBUG items: AUTO BUY, PROFILER,
 -- NEXT STAGE, +10 FREE BALLS, CASH X10, +100 DIAMONDS, +100 PP, ...
 -- UPGRADES items: DAMAGE, CASH, HEAD START, STARTING BALLS, CAPACITY, ...
@@ -49,14 +49,16 @@ end
 -- never shows more balls than the cap.
 local script = coroutine.create(function()
   frames(300)                              -- past the loading screen (about 3 s)
-  press("pause"); frames(60)
+  shot("menu-help")                        -- a new game opens on HELP
+  press("right"); frames(20)               -- DEBUG
+  press("right"); frames(60)               -- PRESTIGE (pages wrap)
   shot("menu-prestige")
   press("left"); frames(30)                -- DEBUG
   for _ = 1, 5 do press("down") end        -- +100 DIAMONDS
   for _ = 1, 3 do press("one") end
   press("down")                            -- +100 PP
   for _ = 1, 17 do press("one") end
-  for _ = 1, 3 do press("left"); frames(20) end   -- GLOSSARY, OPTIONS, DIAMONDS
+  for _ = 1, 4 do press("left"); frames(20) end   -- HELP, GLOSSARY, OPTIONS, DIAMONDS
   for _ = 1, 3 do press("down"); press("one") end -- unlock HVY, PSN, SEK
   frames(30)
   shot("menu-diamonds")
@@ -65,7 +67,7 @@ local script = coroutine.create(function()
   for _ = 1, 9 do press("one") end
   frames(30)
   shot("menu-upgrades")
-  for _ = 1, 4 do press("right"); frames(20) end  -- back to DEBUG
+  for _ = 1, 5 do press("right"); frames(20) end  -- back to DEBUG
   press("down"); press("down")             -- NEXT STAGE
   while stage() < STAGE do
     local s0 = stage()

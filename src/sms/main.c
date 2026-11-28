@@ -349,7 +349,11 @@ void main(void)
     tiles_loading_end((uint8_t)(LOADING_S * frame_hz));  /* the title stays up at least this long */
     panel_init();
     draw_all();
+    /* Every boot opens on HELP: a new player, one back after a long time,
+       or a save that came with the cart all need to be told Pause opens
+       the menu. */
     if (loaded == SG_BETWEEN) menu_open_between();
+    else menu_open_help();
 
     for (;;) {
         SMS_waitForVBlank();

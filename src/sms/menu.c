@@ -29,7 +29,7 @@
 #define SLOT_BALANCE 7u
 #define STAR_LIMIT 255u
 
-enum { PG_PRESTIGE = 0, PG_UPGRADES, PG_DIAMONDS, PG_OPTIONS, PG_GLOSSARY,
+enum { PG_PRESTIGE = 0, PG_UPGRADES, PG_DIAMONDS, PG_OPTIONS, PG_GLOSSARY, PG_HELP,
 #ifdef BB_DEBUG                         /* the debug ROM only (make DEBUG=1) */
        PG_DEBUG,
 #endif
@@ -46,11 +46,11 @@ static uint8_t dbg_done = 0xFFu;    /* save item last used, marked DONE */
 #endif
 
 #ifdef BB_DEBUG
-static const char * const page_title[PAGES] = { "PRESTIGE", "UPGRADES", "DIAMONDS", "OPTIONS", "GLOSSARY", "DEBUG" };
-static const uint8_t page_items[PAGES] = { 1u, PU_COUNT, BALL_TYPES, OPT_ITEMS, 1u, DBG_ITEMS };
+static const char * const page_title[PAGES] = { "PRESTIGE", "UPGRADES", "DIAMONDS", "OPTIONS", "GLOSSARY", "HELP", "DEBUG" };
+static const uint8_t page_items[PAGES] = { 1u, PU_COUNT, BALL_TYPES, OPT_ITEMS, 1u, 1u, DBG_ITEMS };
 #else
-static const char * const page_title[PAGES] = { "PRESTIGE", "UPGRADES", "DIAMONDS", "OPTIONS", "GLOSSARY" };
-static const uint8_t page_items[PAGES] = { 1u, PU_COUNT, BALL_TYPES, OPT_ITEMS, 1u };
+static const char * const page_title[PAGES] = { "PRESTIGE", "UPGRADES", "DIAMONDS", "OPTIONS", "GLOSSARY", "HELP" };
+static const uint8_t page_items[PAGES] = { 1u, PU_COUNT, BALL_TYPES, OPT_ITEMS, 1u, 1u };
 #endif
 static const char * const volume_name[SOUND_LEVELS] = { "LOW", "MED", "HIGH" };
 
@@ -356,7 +356,41 @@ static void row_glossary(uint8_t y)
         rb_text(1, glossary[y - ROW_GLOSSARY], y == ROW_GLOSSARY + 12u ? TEXT_DIM : TEXT_NORMAL);
 }
 
-/* RESET GAME: a new game from nothing; the options stay. */
+/* Help page: what the game is and how to play it. Shown first at every
+   boot and after RESET GAME, as nothing on screen says Pause opens the menu.
+   Drawn like the glossary: from row ROW_GLOSSARY, column 1 (22 columns). */
+static const char * const help[] = {
+    "PRESS PAUSE TO OPEN",
+    "THIS MENU AT ANY TIME:",
+    "UPGRADES, DIAMONDS,",
+    "PRESTIGE AND OPTIONS.",
+    "",
+    "THE GAME PLAYS ITSELF.",
+    "BRICKS PAY CASH: SPEND",
+    "IT IN THE SIDE PANEL.",
+    "",
+    "UP/DOWN    BALL TYPE",
+    "LEFT/RIGHT WHAT TO BUY",
+    "BUTTON 1   BUY (HOLD)",
+    "BUTTON 2   BULK AMOUNT",
+    "",
+    "DIAMOND BRICKS UNLOCK",
+    "NEW BALL TYPES.",
+    "PRESTIGE FROM STAGE 25",
+    "FOR LASTING UPGRADES.",
+};
+#define HELP_ROWS (sizeof help / sizeof help[0])
+
+static void row_help(uint8_t y)
+{
+    if (y >= ROW_GLOSSARY && y < ROW_GLOSSARY + HELP_ROWS)
+        rb_text(1, help[y - ROW_GLOSSARY], TEXT_NORMAL);
+}
+
+static void enter_page(uint8_t p);
+
+/* RESET GAME: a new game from nothing; the options stay. The menu stays
+   open on HELP, as for a new game at boot. */
 static void reset_game(void)
 {
     savegame_reset();
@@ -366,7 +400,10 @@ static void reset_game(void)
     mods_dirty = false;
     meta_start_run(&meta, &run, &w);
     sound_play(SFX_STAGE);
-    menu_close();                           /* saves the new game, redraws */
+    savegame_write(false);
+    panel_shop_dirty();
+    panel_update(true);                     /* the panel shows beside the menu */
+    enter_page(PG_HELP);                    /* a new game: how to play (closing redraws) */
 }
 
 #ifdef BB_DEBUG
@@ -450,10 +487,10 @@ static void draw_menu_row(uint8_t y)
         row_title();
     } else if (y == ROW_HINT) {
         if (between) rb_text(0, "CLOSE MENU TO START RUN", TEXT_NORMAL);
-        else if (page == PG_GLOSSARY) rb_text(0, "       2:CLOSE  <>:PAGE", TEXT_DIM);
+        else if (page == PG_GLOSSARY || page == PG_HELP) rb_text(0, "       2:CLOSE  <>:PAGE", TEXT_DIM);
         else rb_text(0, page >= PG_OPTIONS ? "1:OK   2:CLOSE  <>:PAGE" : "1:BUY  2:CLOSE  <>:PAGE", TEXT_DIM);
     } else if (y == ROW_BALANCE) {
-        static const char * const label[] = { "PP", "PP", "DIAMONDS", "", "", "" };   /* by page */
+        static const char * const label[] = { "PP", "PP", "DIAMONDS", "", "", "", "" };   /* by page */
         rb_text(1, label[page], TEXT_NORMAL);
         if (slot_ok & BIT(SLOT_BALANCE)) rb_right(VAL_X, VAL_W, slot_str[SLOT_BALANCE], TEXT_NORMAL);
     } else {
@@ -463,6 +500,7 @@ static void draw_menu_row(uint8_t y)
         case PG_DIAMONDS: row_diamonds(y); break;
         case PG_OPTIONS:  row_options(y); break;
         case PG_GLOSSARY: row_glossary(y); break;
+        case PG_HELP:     row_help(y); break;
 #ifdef BB_DEBUG
         default:          row_debug(y); break;
 #endif
@@ -520,12 +558,19 @@ void menu_close(void) BB_BANKED
     game_redraw_field();
 }
 
+void menu_open_help(void) BB_BANKED
+{
+    is_open = true;
+    refresh = 0;
+    enter_page(PG_HELP);
+}
+
 void menu_open_between(void) BB_BANKED
 {
     is_open = true;
     between = true;
     refresh = 0;
-    enter_page(PG_UPGRADES);
+    enter_page(PG_HELP);                /* like every boot; UPGRADES is a page away */
 }
 
 /* Something was bought: prices, balance and affordability change. */
@@ -569,6 +614,7 @@ static void activate(void)
         }
         return;
     case PG_GLOSSARY:
+    case PG_HELP:
         return;                                 /* nothing to pick */
     case PG_OPTIONS:
         if (cursor != OPT_RESET && confirm) {   /* never leave the warning armed */
