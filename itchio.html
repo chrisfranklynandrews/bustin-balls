@@ -7,11 +7,11 @@
 
 <p>It's a ball-and-brick breaker, think Arkanoid, but instead of controlling the paddle, you're in charge of your ball inventory and its upgrades. Being an 8-bit system, I tried to keep it simple: just <strong>power</strong> and <strong>speed</strong> as the in-play upgrades. For the long term, you collect <strong>diamonds</strong> and <strong>prestige</strong>, spending the points you earn on a better start to the next run.</p>
 
-<p>I had hoped for more balls on screen, what with the SMS promising 64 sprites to play with. But with the simulation in full swing, the Z80 can only move 12 of them each frame at full speed. That's okay, though: the simulation behind the game keeps track of every ball you own, up to 256. That's why it sometimes looks like bricks are being bashed by invisible balls. They are!</p>
+<p>I had hoped for more balls on screen, what with the SMS promising 64 sprites to play with. But with the simulation in full swing, the Z80 can only move 12 of them each frame at full speed. That's okay, though: the simulation behind the game keeps track of every ball you own, up to 256. The rest are drawn as little dots in the background tiles: they bounce around like real balls, and dots streak into the bricks they hit, so you can see where the damage is coming from.</p>
 
 <h3>Features</h3>
 <ul>
-<li><strong>Up to 256 balls</strong> in play: 12 you can see, the rest hitting bricks behind the scenes.</li>
+<li><strong>Up to 256 balls</strong> in play: 12 as full sprites, the rest as dots bouncing around in the background.</li>
 <li><strong>Four ball types</strong>, each with its own colour:
   <ul>
   <li><strong>Basic</strong> (white): cheap and cheerful. Every run starts with one.</li>

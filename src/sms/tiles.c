@@ -81,6 +81,28 @@ static void solid_tile(uint8_t c)
     for (i = 0; i < 32u; i++) tilebuf[i] = (c >> (i & 3u)) & 1u ? 0xFFu : 0x00u;
 }
 
+/* Tile-ball dots (gfx.h, tballs.c): a 2x2 dot at each quarter-tile position,
+   in white (palette 0 colour 1) and grey (colour 8). */
+static void tball_tiles(void)
+{
+    static const uint8_t colour[2] = { 1u, 8u };
+    uint8_t c, t, i;
+
+    for (c = 0; c < 2u; c++) {
+        for (t = 0; t < 16u; t++) {
+            uint8_t mask = (uint8_t)(0xC0u >> ((t & 3u) * 2u));
+            uint8_t row = (uint8_t)((t >> 2) * 2u);
+            for (i = 0; i < 32u; i++) tilebuf[i] = 0;
+            for (i = 0; i < 4u; i++) {
+                uint8_t v = (colour[c] >> i) & 1u ? mask : 0u;
+                tilebuf[row * 4u + i] = v;
+                tilebuf[(row + 1u) * 4u + i] = v;
+            }
+            SMS_loadTiles(tilebuf, (uint16_t)((c ? TILE_TBALL_G : TILE_TBALL_W) + t), 32);
+        }
+    }
+}
+
 static void loading_screen(void)
 {
     uint8_t x;
@@ -128,6 +150,7 @@ void tiles_loading_end(uint8_t min_frames) BB_BANKED
     SMS_VRAMmemsetW(XYtoADDR(0, 0), 0x0000, 32u * 24u * 2u);
     /* the title image used these tiles and palette 1's free colours */
     SMS_load1bppTiles(devkitSMS_font__tiles__1bpp, TILE_FONT_DIM, 768, 0, 2);
+    tball_tiles();
     SMS_loadSpritePalette(spr_palette);
 }
 

@@ -395,6 +395,16 @@ The DEBUG page doesn't ship. `make sms` / `make run` build the release ROM (`bui
 - **How:** palette rewrites only, at the start of VBlank, from a RAM copy of the base palettes (no tiles, no VRAM). The code is in bank 2; bank 0 only checks `flash_active` each frame.
 - **Option:** SCREEN FLASHES ON/OFF on the OPTIONS page turns the prestige fade off (stored in the options block, flag bit 1 = off, so older blocks read as on).
 
+### Tile balls — Built (Phase 10, user design from a browser mock-up)
+The balls beyond the 12 real ones have no positions (hidden hits, §2), so the field looked emptier than the ball count. Tile balls draw two things as 2x2 dots in background tiles, behind the sprites, using the brick palette's white and grey (no new colours):
+- **Decoys:** they move and bounce off walls and bricks like balls but do no damage, at the real balls' speed (1.2-2.8 pixels a frame per axis, as in the mock-up), at quarter-tile (2-pixel) positions, one dot per 8x8 cell, only on empty cells. No trail (user's pick from the mock-up: 2x2 dot, no trail, every frame). They keep moving, unseen, while a new layout is drawn; only ones inside a new brick restart from the bottom rows.
+- **How many:** up to one per hidden ball (32 at most), but only as many as the time allows, so the ones shown always move at full speed (user: fewer rather than slow). Every 16 frames the count is fitted to the average number moved a frame; it grows by 2 after two windows that moved them all (half a second), so it doesn't flip back and forth. Measured late game (stage 90, 256 owned): **NTSC 12-15, PAL 3-4**. PAL ticks every frame, so it has less spare time; NTSC's frames without a tick carry most of its decoys. More would need a cheaper main loop (e.g. `draw_balls` in assembly, about 9.5k T).
+- **Tracers:** where hidden hits land. Each tick, each ball type that made hidden hits records where its burst comes from (`World.trace`: the empty cell in front of the brick and the direction; display only, not saved, not in the checksum, cross-checked by `test_trace_crosscheck`). The SMS shows up to 2 a frame, starting at a different ball type each frame so every type shows: a white dot there on the side facing the brick, then grey, then nothing.
+- **Tiles:** 32 (16 white, 16 grey dots) at 268-299, made when loading ends (the title image used them).
+- **Budget:** `tballs.c` runs last in the main loop and stops at scanline 160, or at once if a VBlank has passed since the pass began, so tile balls never drop a frame themselves. Stopping later (176) caused overruns that cost more decoys than it gained. The per-frame part is Z80 assembly (`tb_decoys`, `tb_age`, `tb_new`): SDCC's C cost 1,000-4,000 T per decoy or tracer; a decoy is now about 1,500-2,000 T (most change tile every frame: two name-table writes). A decoy moves by whole pixels once a frame, so it needs at most one brick check per axis (one-pixel sub-steps cost 2,500-3,900 T). A cell drawn on can only stay empty or lose its brick until a stage change resets everything, so blanking an old dot needs no check. Recording a trace per hidden hit instead of per type cost up to 5k T a tick in `world_step`.
+- **Cost (`make timing`, stage 90, 256 owned):** NTSC 57.2 passes a second (59.5 without), 4% overrun; PAL 49.5 of 50, 1%. The overruns left are frames where the game alone was already at 96-100%.
+- Bank 0: about 2KB (C setup, asm, trace code in world.c).
+
 ### Ball rendering on SMS — Provisional
 | Layer | Technique |
 |---|---|
@@ -435,5 +445,5 @@ void game_prestige(GameState *g);
 ## 10. Parked
 - Badge system rewarding longer runs (see §1 Prestige).
 - Player-facing merging.
-- Tile balls (grey background-tile balls for the owned balls that aren't real), and their direction-trails tech demo. Parked in Phase 7 (my recommendation, not yet confirmed by the user): revisit if the field feels empty at high ball counts. Palette room is reserved (§7 "Balls").
+- Tile balls: built in Phase 10 (§7 "Tile balls").
 - Amiga 1200 port (core should compile with a 68k compiler; renderer built separately).

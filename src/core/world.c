@@ -95,7 +95,17 @@ static uint8_t agg_target(World *w)
         step = (r & 1u) ? (int8_t)-1 : (int8_t)1;
     }
     /* the lane has a brick cell, so this ends inside the field */
-    while ((idx = *c) == BRICK_NONE) c += step;
+    {
+        const uint8_t *start = c;
+        while ((idx = *c) == BRICK_NONE) c += step;
+        /* display trace: the empty cell before the brick, and the direction */
+        if (c == start) {
+            w->agg_ray = TRACE_NONE;
+        } else {
+            uint8_t dir = (uint8_t)(r & 3u);    /* 0 right, 1 left, 2 down, 3 up: as chosen above */
+            w->agg_ray = (uint16_t)((uint16_t)((c - step) - &f->cells[0][0]) | (uint16_t)((uint16_t)dir << 12));
+        }
+    }
     return idx;
 }
 
@@ -122,11 +132,15 @@ static void emit_hidden(World *w)
                     w->agg_missed++;
                     continue;
                 }
+                w->agg_from[t] = w->agg_ray;
             }
             w->agg_hits++;
             apply_hit(w, t, idx);
         }
         w->agg_brick[t] = idx;
+        /* display trace: one per type per tick (world.h) */
+        if (idx != BRICK_NONE && w->agg_from[t] != TRACE_NONE && w->ntrace < TRACE_MAX)
+            w->trace[w->ntrace++] = w->agg_from[t];
     }
 }
 

@@ -139,6 +139,7 @@ Not needed: the SMS build runs fast enough in Emulicious to play and judge the g
 - ✅ HUD refresh 50k -> 8k T: values redrawn only when they change, cheaper number formatting (Z80 assembly for bignum's division loops). Late game NTSC 59.5 passes a second, PAL 50.0 of 50, under 1% overrun.
 - ✅ Levels: 20 hand-made layouts (user).
 - ✅ Promo: `make shots` (screenshots of the debug ROM in Mesen, headless) and the itch page text (`itchio.html`); box, cartridge, cover and banner art mocked up on a design canvas.
+- ✅ Tile balls (user design, from a browser mock-up): decoy 2x2 dots for hidden balls and tracers where hidden hits land, in background tiles; budgeted by scanline so they never drop frames (design.md §7 "Tile balls").
 - Write the README/manual, release the ROM.
 - ✅ PAL (design.md §5 "PAL"): the region is detected at boot and timing steps by 50 or 60 frames per second: same game speed, autosave interval, buy repeat, brick redraw rate and sound effect lengths. The DEBUG page shows the TV system. User-tested in NTSC and PAL (`make run TV=pal`).
 - ✅ Diamond and stage-clear sounds made distinct (twinkle vs fanfare), (user request, design.md §7 "Sound"). Approved by the user. A DIA label blink was added with it, then removed (user: it looked like a bug).

@@ -28,6 +28,7 @@
 #include "menu.h"
 #include "sound.h"
 #include "flash.h"
+#include "tballs.h"
 
 /* Display refresh: 60 Hz NTSC, 50 Hz PAL, measured by SMS_init at boot
    (design.md section 5). frame_hz is what main-loop timers count in. */
@@ -221,6 +222,7 @@ static void draw_dirty(void)
         field_dirty_reset(&w.field);
         sweep_row = 0;
         nfx = 0;                        /* the sweep draws every brick as it is */
+        tball_reset(false);             /* and blanks the tile balls */
     }
     if (sweep_row < GRID_H) {
         for (n = 0; n < SWEEP_ROWS && sweep_row < GRID_H; n++) draw_row(sweep_row++);
@@ -327,7 +329,7 @@ void main(void)
     uint8_t frame = 0, loaded;
     uint16_t pressed, held, keys, last_keys = 0, save_timer = 0;
     uint16_t save_min, save_max;
-    bool ticked, pause, spare;
+    bool ticked, pause, spare, tballs = false;
 
     /* SMS_init (crt0, before main) timed the VDP frame: PAL has 313 lines.
        Anything it can't tell apart stays NTSC, the reference. */
@@ -351,6 +353,7 @@ void main(void)
 
     for (;;) {
         SMS_waitForVBlank();
+        tball_vblank = sound_vblanks;
         MARK(MK_VBLANK);
         SMS_copySpritestoSAT();         /* sprites prepared last frame */
         if (flash_active) flash_frame();   /* palette writes while still in VBlank */
@@ -384,6 +387,7 @@ void main(void)
             if (pause) menu_close();
             else menu_frame(pressed);
         } else if (pause) {
+            tball_reset(true);          /* the menu covers the field */
             menu_open();
             SMS_initSprites();          /* no balls over the menu */
         } else {
@@ -395,6 +399,7 @@ void main(void)
             MARK(MK_BALLS);
             draw_balls();
             MARK(MK_END);
+            tballs = true;
             /* a save takes about 3.5 frames: at a stage clear, or the
                fallback on a spare frame */
             if (save_timer < save_max) save_timer++;
@@ -418,6 +423,15 @@ void main(void)
             panel_update(false);
             MARK(MK_END);
             frame = 0;
+        }
+
+        /* Tile balls last: they use the time left before the next VBlank
+           (tballs.c), so nothing after them can overrun the frame. */
+        if (tballs) {
+            MARK(MK_TBALLS);
+            tball_frame(sweep_row >= GRID_H);   /* unseen during a redraw sweep */
+            MARK(MK_END);
+            tballs = false;
         }
         PROFILE(RGB(0,0,0));
     }
