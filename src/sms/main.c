@@ -349,7 +349,11 @@ void main(void)
     tiles_loading_end((uint8_t)(LOADING_S * frame_hz));  /* the title stays up at least this long */
     panel_init();
     draw_all();
+    /* Every boot opens on HELP: a new player, one back after a long time,
+       or a save that came with the cart all need to be told Pause opens
+       the menu. */
     if (loaded == SG_BETWEEN) menu_open_between();
+    else menu_open_help();
 
     for (;;) {
         SMS_waitForVBlank();
@@ -438,4 +442,4 @@ void main(void)
 }
 
 SMS_EMBED_SEGA_ROM_HEADER(9999, 0);
-SMS_EMBED_SDSC_HEADER_AUTO_DATE(0, 2, "Chris Franklyn", "Bustin' Balls", "Incremental brick breaker");
+SMS_EMBED_SDSC_HEADER_AUTO_DATE(1, 0, "Chris Franklyn", "Bustin' Balls", "Incremental brick breaker");

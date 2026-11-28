@@ -48,9 +48,9 @@ local function fail(msg)
   while true do frames(1) end
 end
 local script = coroutine.create(function()
-  frames(60)
-  press("pause"); frames(60)
-  press("left"); frames(60)                -- PRESTIGE -> DEBUG (pages wrap)
+  frames(300)                              -- past the loading screen (about 3 s)
+  -- every boot opens the menu on HELP (menu_open_help)
+  press("right"); frames(60)               -- HELP -> DEBUG
   press("down"); press("down")             -- AUTO BUY, PROFILER, NEXT STAGE
   -- NEXT STAGE up to STAGE: each press loads a stage (up to ~1M cycles)
   while stage() < STAGE do
