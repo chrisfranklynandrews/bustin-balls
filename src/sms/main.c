@@ -438,4 +438,4 @@ void main(void)
 }
 
 SMS_EMBED_SEGA_ROM_HEADER(9999, 0);
-SMS_EMBED_SDSC_HEADER_AUTO_DATE(0, 2, "Chris Franklyn", "Bustin' Balls", "Incremental brick breaker");
+SMS_EMBED_SDSC_HEADER_AUTO_DATE(1, 0, "Chris Franklyn", "Bustin' Balls", "Incremental brick breaker");
