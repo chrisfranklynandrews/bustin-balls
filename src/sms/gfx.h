@@ -19,8 +19,11 @@
  *   247..255  free
  *   256..259  ball sprites (sprites use tiles 256+)
  *   260..267  HUD ball icons, normal and selected (background tiles 256+)
- *   268..447  loading screen only: the title image (title.c); the grey
- *             font replaces it when loading ends
+ *   268..447  loading screen only: the title image (title.c); when loading
+ *             ends the tile-ball dots and the grey font replace it
+ *   268..283  tile balls: a white 2x2 dot at each quarter-tile position
+ *             (sub = row * 4 + column), background palette 0 (tballs.c)
+ *   284..299  the same dots in grey (fading hit tracers)
  *   352..447  font, grey (dimmed text)
  * Parts: large TL, TR, BL, BR; rect L, R; small. States: 3 fresh ... 0 nearly
  * destroyed (BRICK_DAMAGE_STATE). Outlines: 0 plain, 1 poisoned, 2 cash, 3 both.
@@ -41,6 +44,8 @@
 #define TILE_BAR_OFF      246u
 #define TILE_ICON_BASE    260u
 #define TILE_FONT_DIM     352u
+#define TILE_TBALL_W      268u
+#define TILE_TBALL_G      284u
 #define TILE_TITLE_BASE   268u
 #define TILE_TITLE_END    448u    /* name table at 0x3800 */
 #define TITLE_MAX_ROWS    13u     /* the loading screen needs 10 rows below it */

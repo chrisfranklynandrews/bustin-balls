@@ -252,6 +252,44 @@ static void test_aggregate_crosscheck(void)
     CHECK_EQ16(stages, 3);
 }
 
+/* Hidden-hit traces (display only): the same seeded run, taking the traces
+   every tick like the SMS does. Each is an empty cell inside the field with
+   room for a neighbour in its direction; all of them go into a checksum. */
+static void test_trace_crosscheck(void)
+{
+    uint16_t i, ck = 0, n = 0;
+    uint8_t t, s, k, stages = 0, bad = 0;
+    static const uint16_t dmg_basic[BRICK_SIZES] = { 16384u, 8192u, 4096u };
+    static const uint16_t owned[BALL_TYPES] = { 60u, 20u, 10u, 10u };
+
+    world_init(&w, 42u);
+    level_load_test(&w.field, 0);
+    for (t = 0; t < BALL_TYPES; t++) {
+        for (s = 0; s < BRICK_SIZES; s++) world_set_damage(&w, t, s, dmg_basic[s]);
+        world_set_owned(&w, t, owned[t]);
+    }
+    for (i = 0; i < 1000u; i++) {
+        world_step(&w);
+        for (k = 0; k < w.ntrace; k++) {
+            uint16_t tr = w.trace[k], c = TRACE_CELL(tr);
+            uint8_t x = (uint8_t)(c % GRID_W), y = (uint8_t)(c / GRID_W), d = TRACE_DIR(tr);
+            if (c >= GRID_W * GRID_H || d > 3u || w.field.cells[y][x] != BRICK_NONE) bad++;
+            if ((d == 0u && x == GRID_W - 1u) || (d == 1u && x == 0u)
+                    || (d == 2u && y == GRID_H - 1u) || (d == 3u && y == 0u)) bad++;
+            ck = (uint16_t)((uint16_t)(ck << 1) | (uint16_t)(ck >> 15));
+            ck ^= tr;
+            n++;
+        }
+        w.ntrace = 0;
+        if (w.field.alive == 0u) { level_load_test(&w.field, (uint8_t)(++stages)); world_new_stage(&w); }
+    }
+    CHECK_EQ16(bad, 0);
+    CHECK_EQ16(n, 236u);
+    CHECK_EQ16(ck, 0x8E76);
+    CHECK_EQ16(world_checksum(&w), 0xDED2);   /* traces don't change the run */
+    CHECK_EQ32(w.agg_hits, 1566u);
+}
+
 /* One Seeking ball, one small brick: it aims on its first tick and hits it
    in about the straight-line time (6,165 units at 80 per tick = 78 ticks). */
 static void test_seek(void)
@@ -440,6 +478,7 @@ void test_sim(void)
     test_seek_wall();
     test_pool_allocation();
     test_aggregate_crosscheck();
+    test_trace_crosscheck();
     test_field_layout();
     test_field_hits();
     test_dirty_overflow();

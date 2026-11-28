@@ -20,7 +20,9 @@ void world_clear_balls(World *w) BB_BANKED
         w->agg_mult[t] = 0;
         w->agg_credit[t] = 0;
         w->agg_brick[t] = BRICK_NONE;
+        w->agg_from[t] = TRACE_NONE;
     }
+    w->ntrace = 0;
 }
 
 void world_init(World *w, uint16_t seed) BB_BANKED
@@ -78,6 +80,7 @@ void world_new_stage(World *w) BB_BANKED
     uint8_t i;
 
     for (i = 0; i < BALL_TYPES; i++) w->agg_brick[i] = BRICK_NONE;  /* indices are reused */
+    w->ntrace = 0;                      /* traces point at the old layout's cells */
     for (i = 0; i < w->nballs; i++) {
         Ball *b = &w->balls[i];
         b->tgt = BRICK_NONE;                    /* brick indices are reused */

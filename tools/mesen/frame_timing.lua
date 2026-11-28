@@ -19,7 +19,7 @@
 
 local NAMES = { "vblank (SAT, flash)", "sim other", "world_step", "econ_collect+bank",
                 "econ_next_stage", "input", "menu_frame", "panel", "draw_dirty",
-                "draw_balls", "savegame_write", "panel_update (HUD)", "rest" }
+                "draw_balls", "tile balls", "savegame_write", "panel_update (HUD)", "rest" }
 local ISR = 99                             -- the VBlank interrupt, wherever it lands
 NAMES[ISR] = "VBlank interrupt (sound)"
 local REPORT_S, END_S = 30, 180

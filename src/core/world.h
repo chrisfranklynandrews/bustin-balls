@@ -57,6 +57,21 @@ typedef struct {
  */
 #define AGG_GAIN 368u          /* 1.4375 */
 
+/*
+ * Hidden-hit traces, for display only (SMS tile balls, design.md section 7
+ * "Tile balls"): each tick, each ball type that made hidden hits records
+ * where its burst comes from: the empty cell in front of the brick and the
+ * direction (one per type, not per hit: per hit cost up to 5k T a tick on
+ * the Z80). TRACE_NONE when the brick is at the field's edge. The display
+ * takes them every frame (ntrace = 0); when nobody does, the buffer stays
+ * full and new ones are dropped. Not part of the simulation: no RNG, not
+ * saved, not in the checksum.
+ */
+#define TRACE_MAX   BALL_TYPES
+#define TRACE_NONE  0xFFFFu
+#define TRACE_CELL(t) ((uint16_t)((t) & 0x3FFu))       /* y * GRID_W + x */
+#define TRACE_DIR(t)  ((uint8_t)((t) >> 12))           /* 0 right, 1 left, 2 down, 3 up */
+
 typedef struct {
     Field    field;
     Ball     balls[MAX_BALLS];
@@ -70,6 +85,10 @@ typedef struct {
     uint16_t agg_mult[BALL_TYPES];            /* hidden hits per real hit, 8.8 */
     uint16_t agg_credit[BALL_TYPES];          /* pending hidden hits, 8.8 */
     uint8_t  agg_brick[BALL_TYPES];           /* brick the current hidden burst is hitting */
+    uint16_t agg_from[BALL_TYPES];            /* where that burst comes from (TRACE_*) */
+    uint16_t agg_ray;                         /* agg_target's approach (TRACE_*) */
+    uint16_t trace[TRACE_MAX];                /* hidden hits since the display last looked */
+    uint8_t  ntrace;
     uint32_t tick;
     uint32_t hits;                            /* hits by real (pool) balls */
     uint32_t agg_hits;                        /* hidden hits */
