@@ -28,7 +28,7 @@ PATH order matters:
 2. `C:\msys64\usr\bin` (make, sh) goes **at the end**, so Windows' own `find`/`sort` still take priority.
 
 ```sh
-git clone --recursive https://github.com/chrisfranklynandrews/sms-ball-game.git
+git clone --recursive https://github.com/chrisfranklynandrews/bustin-balls.git
                                   # (already cloned: git submodule update --init)
 cp local.mk.example local.mk      # set the EMULICIOUS and MESEN paths
 make -j8                          # lint + tests (PC and Z80) + sim + ROM
