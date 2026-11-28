@@ -28,7 +28,8 @@ PATH order matters:
 2. `C:\msys64\usr\bin` (make, sh) goes **at the end**, so Windows' own `find`/`sort` still take priority.
 
 ```sh
-git clone --recursive <repo>      # or: git submodule update --init
+git clone --recursive https://github.com/chrisfranklynandrews/sms-ball-game.git
+                                  # (already cloned: git submodule update --init)
 cp local.mk.example local.mk      # set the EMULICIOUS and MESEN paths
 make -j8                          # lint + tests (PC and Z80) + sim + ROM
 ```
@@ -89,3 +90,7 @@ third_party/devkitSMS   submodule (SMSlib is built from source into build/smslib
 2. Merge to `main`, then from `main`: `make -j8 test` and `make -j8 sms`.
 3. Upload `build/sms/bustinballs.sms` (the release ROM, never the one in `build/sms-debug/`), named with the version, e.g. `bustinballs-v1.0.sms`. Keep a copy outside `build/`: `make clean` deletes it.
 4. Update [itchio.html](itchio.html) if anything the player sees has changed.
+
+## License
+
+The code is under the [MIT License](LICENSE). The artwork, levels and itch page text are under [CC BY-NC 4.0](LICENSE-ASSETS), which allows non-commercial use with credit. Third-party code in `third_party/` keeps its own license.

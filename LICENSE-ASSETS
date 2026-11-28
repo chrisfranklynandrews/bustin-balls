@@ -1,0 +1,19 @@
+Bustin' Balls artwork, levels and text
+Copyright (c) 2026 Chris Franklyn
+
+Licensed under the Creative Commons Attribution-NonCommercial 4.0
+International License (CC BY-NC 4.0):
+https://creativecommons.org/licenses/by-nc/4.0/
+
+You may share and adapt this material for non-commercial purposes, as long as
+you credit Chris Franklyn, link to the license and say whether you made
+changes. Commercial use needs permission.
+
+This license covers:
+- assets/ (the title image and the itch page screenshots)
+- levels/ (the hand-made level layouts)
+- itchio.html (the itch page text)
+- the data files generated from them: src/sms/title_image.c and
+  src/core/level_data.c
+
+Everything else is source code under the MIT License (see LICENSE).
