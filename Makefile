@@ -11,6 +11,7 @@
 #                     `make run TV=pal` for PAL, `EMU=mesen` for Mesen 2)
 #   make timing     - frame timing of the debug ROM in Mesen 2 (TV=pal,
 #                     STAGE=n, BALLS=n owned balls; design.md section 4)
+#   make shots      - screenshots of the debug ROM in Mesen 2 (same options)
 #   DEBUG=1         - with sms/run: the debug ROM (DEBUG page: profiler,
 #                     auto-buy, cheats, save tests) in build/sms-debug
 #   make clean

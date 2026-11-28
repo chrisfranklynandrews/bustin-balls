@@ -142,7 +142,7 @@ Not needed: the SMS build runs fast enough in Emulicious to play and judge the g
 - ✅ Tile balls (user design, from a browser mock-up): decoy 2x2 dots for hidden balls and tracers where hidden hits land, in background tiles; budgeted by scanline so they never drop frames (design.md §7 "Tile balls").
 - ✅ Release 1.0: the ROM header version set to 1.0 and the release ROM (`build/sms/bustinballs.sms`) published on itch with `itchio.html` and the shots in `assets/itch/`.
 - ✅ HELP page in the pause menu (user request): the concept and the controls, starting with Pause opening the menu. Every boot (saved game or not) and RESET GAME open the menu on it (design.md §7).
-- Write the README/manual.
+- ✅ README brought up to date (toolchain, every build target, releasing); the player's manual is the itch page text (`itchio.html`) and the in-game HELP page.
 - ✅ PAL (design.md §5 "PAL"): the region is detected at boot and timing steps by 50 or 60 frames per second: same game speed, autosave interval, buy repeat, brick redraw rate and sound effect lengths. The DEBUG page shows the TV system. User-tested in NTSC and PAL (`make run TV=pal`).
 - ✅ Diamond and stage-clear sounds made distinct (twinkle vs fanfare), (user request, design.md §7 "Sound"). Approved by the user. A DIA label blink was added with it, then removed (user: it looked like a bug).
 - ✅ DEBUG page only in the debug ROM (`make sms DEBUG=1`, `make run DEBUG=1`; design.md §7 "Debug ROM"). The release ROM leaves out the page, profiler, auto-buy and the bot.
