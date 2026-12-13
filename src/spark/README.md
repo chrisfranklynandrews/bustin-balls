@@ -21,14 +21,17 @@ is present (and prints a skip message when it is not). If the SDK lives
 elsewhere, point `ROOT` at its `spark-sdk/` directory:
 `make ROOT=/path/to/spark-sdk` (or set it in the environment).
 
-## Step 1: core check (current state)
+## Step 1: core check (history)
 
-`src/c/main.c` is headless: it zeroes `_DATA` (Spark's crt0 does not
-clear RAM — see `src/asm/bsszero.s`), runs the seeded boot path
-(`world_init` → `meta_init` → `meta_start_run`), 1000 `world_step` ticks
-and `econ_collect`, then a save pack → unpack → repack round trip, and
-parks in the VBlank loop. Results are published in RAM globals (symbols
-in `dist/*.noi`, readable in Spark.Sre's debugger):
+At step 1 `src/c/main.c` was headless and parked in the VBlank loop
+after its checks. Those checks still run at boot (before the game loop
+below): `src/c/main.c` zeroes `_DATA` (Spark's crt0 does not clear RAM —
+see `src/asm/bsszero.s`), brings the video hardware up, runs the seeded
+boot path (`world_init` → `meta_init` → `meta_start_run`), 1000
+`world_step` ticks and `econ_collect`, then a save pack → unpack →
+repack round trip. `g_bb_done` is 1 only if every check passed.
+Results are published in RAM globals (symbols in `dist/*.noi`, readable
+in Spark.Sre's debugger):
 
 | Global | Expected |
 |---|---|
@@ -40,12 +43,14 @@ in `dist/*.noi`, readable in Spark.Sre's debugger):
 | `g_bb_world_golden_ok` / `g_bb_econ_golden_ok` | `1` / `1` |
 | `g_bb_save_valid`, `g_bb_save_unpack_ok`, `g_bb_save_econ_match`, `g_bb_save_meta_match`, `g_bb_done` | all `1` |
 
-`g_bb_done` flips to 1 when the seeded run finishes (about 26 frames in;
-the compute before the first VBlank wait overruns the early frames,
-which is fine — nothing is displayed yet).
+`g_bb_done` is 1 only when every boot check above passed (it stays 0 on
+any failure, so a runner gating on it cannot mistake a failed golden
+for success). The checks take about 26 frames of compute before the
+game starts (the display shows the black gradient meanwhile).
 
 Banks: bank 0 = bignum/economy/levels/field_build/seek/autoplay,
-bank 1 = prestige/save, bank 2 = world_setup/level data, bank 3 (fixed) =
+bank 1 = prestige/save, bank 2 = world_setup/level data +
+`tile_data_packed.c` (the brick/ball tile bytes), bank 3 (fixed) =
 world/field/rng/core + this front-end. Per-frame code stays fixed-bank,
 as on SMS. `make lint` (tools/check-spark-banks.sh) ties these pragmas
 to the SMS bank lists in the root Makefile.
@@ -54,9 +59,9 @@ Two constraints to know:
 
 - **Bank 0 headroom.** `autoplay.c` (the debug bot, excluded from SMS
   release builds) is linked here because the SDK template compiles every
-  `.c` in `C_SOURCE_DIRS`; it is unused by this front-end. Bank 0 was
-  14,981 of 16,384 bytes at step 1 (about 1.4 KB free) — watch it before
-  adding bank-0 code, or teach the template to exclude files.
+  `.c` in `C_SOURCE_DIRS`; it is unused by this front-end. Bank 0 is
+  14,981 of 16,384 bytes (about 1.4 KB free, measured at step 2) — watch
+  it before adding bank-0 code, or teach the template to exclude files.
 - **Forbidden 32-bit operators.** Only `__mullong`/`__divulong` are
   replaced (`src/asm/sdcc32.s`). A `uint32_t %`, or signed 32-bit
   division/modulo, in code linked into this build pulls the matching
@@ -64,4 +69,22 @@ Two constraints to know:
   fails loudly in `spark-bank-image.mjs`; add a replacement helper to
   `sdcc32.s` rather than working around it.
 
-Graphics (step 2 of the port brief) has not started.
+## Step 2: field and balls (current state)
+
+The game now plays: after the boot checks, `gfx_init()` uploads the
+palettes (SMS colours mapped to banks 0/1), a black gradient backdrop,
+the packed brick/flash/debris/diamond tiles and the ball sprites
+(`src/c/tile_data_packed.c`, generated from `src/sms/tile_data.c` by
+`node tools/convert_spark_tiles.mjs` — rerun it after any `tilec.c`
+change), and a new game starts at stage 1. Each frame: VBlank →
+`gfx_draw_dirty()` (2-row sweep after a stage load, otherwise ≤8 dirty
+bricks with hit-flash/debris effects) → `gfx_draw_balls()` (sprite DMA)
+→ `simulate()` (5 ticks in 6 frames, `econ_collect` 5×/s, stage advance
+on clear). Drawing precedes the simulation so every VRAM write lands in
+the VBlank window (the display trails the sim by one frame).
+
+Headless checks (in addition to the boot table above): `g_bb_stage`
+reaches 2 (stage 1 clears), `g_bb_alive`/`g_bb_ticks` advance, and the
+runner's dropped-VRAM-write count stays 0. Measured at 1 ball: CPU
+~8% of a frame, VRAM work ≤47% into VBlank. No input yet (the HUD/shop
+and pause menu are step 3); sound and saves are steps 4–5.

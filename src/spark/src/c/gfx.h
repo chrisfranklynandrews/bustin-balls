@@ -1,0 +1,60 @@
+/*
+ * gfx.h - Spark graphics: tile layout and the per-frame field/ball drawing.
+ *
+ * Tile indices and palette colour indices are the SMS ones (src/sms/gfx.h):
+ * the packed tile data (tile_data_packed.c, from tools/tilec.c via
+ * tools/convert_spark_tiles.mjs) uses the same order, so the lookups port
+ * across. Differences are only in the hardware encoding: palette banks
+ * replace SMS's two palettes (bricks = bank 0, sprites = bank 1, the same
+ * split as SMS palette 0/1), and colour 0 is transparent, so the black
+ * gradient backdrop shows through cracks and empty cells.
+ */
+#ifndef BB_SPARK_GFX_H
+#define BB_SPARK_GFX_H
+
+#include <stdint.h>
+
+#include "bb_types.h"
+#include "field.h"
+#include "world.h"
+
+/* Field origin in tiles: 24x24 cells (192px) at tile (4,3) = pixel (32,24),
+ * leaving the right side for the step-3 panel. */
+#define GFX_FIELD_X 4u
+#define GFX_FIELD_Y 3u
+
+/* Tile layout and the pure per-cell lookups (shared with the host tests). */
+#include "gfx_tiles.h"
+
+#define TILE_BLANK        0u
+
+/* Palettes (banks) and the tile byte counts must match tile_data_packed.c. */
+#define GFX_PAL_BANK_FIELD  0u
+#define GFX_PAL_BANK_SPRITE 1u
+#define BB_BRICK_TILES_BYTES  4768u /* tiles 96..244 */
+#define BB_SPRITE_TILES_BYTES 384u  /* sprite tiles 0..11: balls, then icons */
+#define BB_BALL_SPRITE_BYTES  128u  /* the 4 ball tiles (icons: step 3, layer upload) */
+#define BB_TILE_DATA_BANK     2u    /* constseg BANK2 in tile_data_packed.c */
+
+/* Upload palettes, gradient backdrop, tiles and sprites; clear the field
+ * layer and enable it. Call once at boot, after the first VBlank wait. */
+void gfx_init(void);
+
+/* Background tile for cell (cx, cy) of a live brick (port of src/sms/gfx.c). */
+uint16_t gfx_brick_tile(const Brick *b, uint8_t cx, uint8_t cy);
+/* Sprite tile (0-based) for a ball type. */
+uint8_t gfx_ball_sprite(uint8_t type);
+
+/* One frame of field drawing: a redraw sweep (2 rows a frame) after a stage
+ * load, otherwise up to 8 dirty bricks, with hit-flash/debris effects.
+ * Must be called in VBlank (right after spark_wait_vblank()). */
+void gfx_draw_dirty(World *w);
+
+/* Balls to the shadow sprite table and on to the hardware (DMA). Call
+ * after spark_wait_vblank(), alongside gfx_draw_dirty(). */
+void gfx_draw_balls(const World *w);
+
+/* Ask for a full field redraw sweep (the next gfx_draw_dirty starts it). */
+void gfx_request_redraw(World *w);
+
+#endif
