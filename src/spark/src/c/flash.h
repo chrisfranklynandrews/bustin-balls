@@ -1,0 +1,19 @@
+/*
+ * flash.h - the prestige palette flash (port of src/sms/flash.c): the base
+ * palettes (gfx.c banks 0..3) are brightened step by step in VBlank, so a
+ * flash needs no tiles or VRAM. flash_on false (OPTIONS) turns it off.
+ */
+#ifndef BB_SPARK_FLASH_H
+#define BB_SPARK_FLASH_H
+
+#include "bb_types.h"
+
+extern bool flash_on;    /* option: screen flashes */
+extern bool flash_active; /* a flash is running: call flash_frame in VBlank */
+
+/* The fade to white and back, unless the option is off. */
+void flash_start(void);
+/* Once per frame while flash_active, right after VBlank. */
+void flash_frame(void);
+
+#endif

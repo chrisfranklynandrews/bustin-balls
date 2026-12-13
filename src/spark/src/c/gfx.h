@@ -28,13 +28,25 @@
 
 #define TILE_BLANK        0u
 
-/* Palettes (banks) and the tile byte counts must match tile_data_packed.c. */
+/* Palettes (banks) and the tile byte counts must match tile_data_packed.c.
+ * Bank 0 = SMS background palette (bricks), bank 1 = SMS sprite palette
+ * (balls and panel icons), bank 2 = dim text (ink grey), bank 3 = menu
+ * background solid (ink black). Normal text uses the boot font's bank 15. */
 #define GFX_PAL_BANK_FIELD  0u
 #define GFX_PAL_BANK_SPRITE 1u
+#define GFX_PAL_BANK_DIM    2u
+#define GFX_PAL_BANK_BG     3u
 #define BB_BRICK_TILES_BYTES  4768u /* tiles 96..244 */
 #define BB_SPRITE_TILES_BYTES 384u  /* sprite tiles 0..11: balls, then icons */
 #define BB_BALL_SPRITE_BYTES  128u  /* the 4 ball tiles (icons: step 3, layer upload) */
 #define BB_TILE_DATA_BANK     2u    /* constseg BANK2 in tile_data_packed.c */
+/* Layer-0 tile for the ball-type icons (uploaded from bb_sprite_tiles). */
+#define TILE_ICON_BASE_SPRK   256u
+/* Layer-1 solid tile (menu background), pattern filled with colour 1. */
+#define TILE_SOLID_SPRK       1u
+
+/* The base colours of a palette bank (0..3), for the prestige flash. */
+const uint16_t *gfx_palette(uint8_t bank);
 
 /* Upload palettes, gradient backdrop, tiles and sprites; clear the field
  * layer and enable it. Call once at boot, after the first VBlank wait. */
@@ -56,5 +68,18 @@ void gfx_draw_balls(const World *w);
 
 /* Ask for a full field redraw sweep (the next gfx_draw_dirty starts it). */
 void gfx_request_redraw(World *w);
+/* True while a sweep is drawing rows (panel text shares the budget). */
+bool gfx_sweep_active(void);
+
+/* One tilemap entry on any layer (panel/menu icons). In VBlank only. */
+void gfx_set_tile(uint8_t layer, uint8_t x, uint8_t y, uint16_t tile, uint8_t attributes);
+
+/* Menu window background on the main layer over the field (solid black
+ * tiles); showing it is a DMA fill that blocks until done. Hiding needs
+ * nothing: the field sweep on menu close repaints the rect. */
+void gfx_menu_bg(void);
+
+/* Hide every ball sprite (the menu covers the field). */
+void gfx_hide_balls(void);
 
 #endif
