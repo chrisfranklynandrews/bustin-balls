@@ -4,22 +4,61 @@
 // 96..244 and `sprites` tiles 256..267 in SMS planar format: 32 bytes a
 // tile, row-interleaved bitplanes, MSB = leftmost pixel) and writes
 // src/spark/src/c/tile_data_packed.c in Spark format (32 bytes a tile:
-// 4 bytes a row, two pixels a byte, left pixel in the high nibble),
-// plus a self-check that converting back reproduces the input.
+// 4 bytes a row, two pixels a byte, left pixel in the high nibble).
+// A per-tile round trip (packed -> planar) must reproduce the input.
 //
-// Run after any tilec.c / tile_data.c change:
-//   node tools/convert_spark_tiles.mjs
-// The output is checked in, like tile_data.c itself.
+// Usage (from anywhere; paths are relative to this script):
+//   node tools/convert_spark_tiles.mjs           regenerate (writes if changed)
+//   node tools/convert_spark_tiles.mjs --check   fail if the output is stale
+// `--check` runs in `make lint`. The expected byte counts below are the
+// drift guard: if tilec's tile set ever changes size, update EXPECTED and
+// the BB_*_TILES_BYTES constants in src/spark/src/c/gfx.h together - this
+// script asserts all three agree, plus a synthetic golden vector pins the
+// nibble order. The output is checked in, like tile_data.c itself.
 import { readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const SRC = "src/sms/tile_data.c";
-const DST = "src/spark/src/c/tile_data_packed.c";
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const SRC = join(ROOT, "src/sms/tile_data.c");
+const DST = join(ROOT, "src/spark/src/c/tile_data_packed.c");
+const GFX_H = join(ROOT, "src/spark/src/c/gfx.h");
 const TILE = 32;
+const EXPECTED = { bricks: 4768, sprites: 384 };
+const checkOnly = process.argv.includes("--check");
+
+function fail(msg) {
+    console.error("convert_spark_tiles: " + msg);
+    process.exit(1);
+}
 
 function extract(text, name) {
-    const m = text.match(new RegExp("static const uint8_t " + name + "\\[\\d+\\] = \\{([^}]*)\\};"));
-    if (!m) throw new Error("array not found: " + name);
-    return [...m[1].matchAll(/0x[0-9A-Fa-f]+/g)].map((x) => parseInt(x[0], 16));
+    const m = text.match(new RegExp("static const uint8_t " + name + "\\[(\\d+)\\] = \\{([^}]*)\\};"));
+    if (!m) fail("array not found: " + name);
+    const declared = Number(m[1]);
+    const bytes = [...m[2].matchAll(/0x[0-9A-Fa-f]+/g)].map((x) => parseInt(x[0], 16));
+    if (bytes.length !== declared)
+        fail(name + ": declared [" + declared + "] but parsed " + bytes.length + " values");
+    if (declared !== EXPECTED[name])
+        fail(name + ": declared length " + declared + " != EXPECTED " + EXPECTED[name] +
+             " - update EXPECTED and gfx.h together if the tile set really changed");
+    return bytes;
+}
+
+// The hand-duplicated upload constants in gfx.h must match the arrays.
+function checkGfxH() {
+    const h = readFileSync(GFX_H, "utf8");
+    const want = {
+        BB_BRICK_TILES_BYTES: EXPECTED.bricks,
+        BB_SPRITE_TILES_BYTES: EXPECTED.sprites,
+        BB_TILE_DATA_BANK: 2,
+    };
+    for (const [name, value] of Object.entries(want)) {
+        const m = h.match(new RegExp("#define " + name + "\\s+(\\d+)u"));
+        if (!m) fail("gfx.h: #define " + name + " not found");
+        if (Number(m[1]) !== value)
+            fail("gfx.h: " + name + " is " + m[1] + ", expected " + value);
+    }
 }
 
 function convertTile(src, t) {
@@ -58,8 +97,24 @@ function deconvertTile(packed) {
     return out;
 }
 
+// Golden vector: pins the nibble order (left pixel in the high nibble)
+// independently of the round trip above.
+function goldenCheck() {
+    const planar = new Uint8Array(TILE);
+    for (const [x, y, c] of [[0, 0, 5], [1, 0, 9], [2, 3, 3], [7, 7, 15]])
+        for (let p = 0; p < 4; p++)
+            if ((c >> p) & 1) planar[y * 4 + p] |= 0x80 >> x;
+    const packed = convertTile(planar, 0);
+    const want = new Map([[0, 0x59], [13, 0x30], [31, 0x0F]]);
+    for (let i = 0; i < TILE; i++) {
+        const w = want.get(i) ?? 0;
+        if (packed[i] !== w)
+            fail("golden vector byte " + i + ": got 0x" + packed[i].toString(16) +
+                 ", expected 0x" + w.toString(16));
+    }
+}
+
 function convertAll(src, name) {
-    if (src.length % TILE !== 0) throw new Error(name + ": length " + src.length + " not a multiple of 32");
     const out = new Uint8Array(src.length);
     for (let t = 0; t < src.length / TILE; t++) {
         const packed = convertTile(src, t);
@@ -67,7 +122,7 @@ function convertAll(src, name) {
         const back = deconvertTile(packed);
         for (let i = 0; i < TILE; i++)
             if (back[i] !== src[t * TILE + i])
-                throw new Error(name + " tile " + t + " byte " + i + ": round trip mismatch");
+                fail(name + " tile " + t + " byte " + i + ": round trip mismatch");
         out.set(packed, t * TILE);
     }
     return out;
@@ -83,6 +138,8 @@ function fmtArray(name, data) {
     return lines.join("\n");
 }
 
+checkGfxH();
+goldenCheck();
 const text = readFileSync(SRC, "utf8");
 const bricks = convertAll(extract(text, "bricks"), "bricks");
 const sprites = convertAll(extract(text, "sprites"), "sprites");
@@ -108,6 +165,8 @@ let old = null;
 try { old = readFileSync(DST, "utf8"); } catch { /* first generation */ }
 if (old === body) {
     console.log("convert_spark_tiles: unchanged");
+} else if (checkOnly) {
+    fail(DST + " is stale - regenerate with: node tools/convert_spark_tiles.mjs");
 } else {
     writeFileSync(DST, body);
     console.log("convert_spark_tiles: wrote " + DST + " (bricks " + bricks.length + " B, sprites " + sprites.length + " B)");
