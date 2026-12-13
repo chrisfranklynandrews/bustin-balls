@@ -470,6 +470,28 @@ static void test_levels_play(void)
     CHECK(cleared);
 }
 
+/* The seeded boot sequence the Spark step-1 front-end runs (src/spark):
+ * world_init(1) -> meta_init -> meta_start_run -> 1000 world_step ticks ->
+ * econ_collect. Golden checksums pin it on PC and Z80, and the Spark build
+ * asserts the same values, so a wrong-but-stable bank on Spark (right
+ * stage 1 layout comes from real level data there, fixture data here -
+ * stage 1 is the same either way) cannot pass silently. */
+static void test_boot_golden(void)
+{
+    Run *r = &test_run[0];
+    Meta *m = &test_meta[0];
+    uint16_t i;
+
+    world_init(&w, 1u);
+    meta_init(m);
+    meta_start_run(m, r, &w);
+    for (i = 0u; i < 1000u; i++)
+        world_step(&w);
+    econ_collect(r, &w);
+    CHECK_EQ16(world_checksum(&w), 0x9AFDu);
+    CHECK_EQ16(econ_checksum(r), 0xFAF1u);
+}
+
 void test_sim(void)
 {
     test_levels();
@@ -486,4 +508,5 @@ void test_sim(void)
     test_ball_walls();
     test_ball_brick();
     test_sim_crosscheck();
+    test_boot_golden();
 }

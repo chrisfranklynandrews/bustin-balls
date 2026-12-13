@@ -7,6 +7,8 @@
 #   make pc-bot     - the greedy bot plays whole runs (economy balancing)
 #   make pc-levels  - level balance report (the scales make writes into level_balance.c)
 #   make sms        - build the Master System ROM (build/sms/bustinballs.sms)
+#   make spark      - Spark build via src/spark when the franklyn-spark sibling
+#                     checkout is present (prints a skip message otherwise)
 #   make run        - build the ROM and open it in Emulicious (NTSC;
 #                     `make run TV=pal` for PAL, `EMU=mesen` for Mesen 2)
 #   make timing     - frame timing of the debug ROM in Mesen 2 (TV=pal,
@@ -97,7 +99,7 @@ ifeq ($(MAKECMDGOALS),clean)
 write_if_changed :=
 endif
 
-.PHONY: shots all test lint pc-test z80-test z80-bench pc-sim pc-calib pc-bot pc-levels stage-table levels sms run timing clean
+.PHONY: shots all test lint pc-test z80-test z80-bench pc-sim pc-calib pc-bot pc-levels stage-table levels sms spark run timing clean
 all: test pc-sim $(BUILD)/pc/bustinballs-bot.exe sms
 
 test: lint pc-test z80-test
@@ -114,6 +116,7 @@ lint:
 	if [ $$fail -ne 0 ]; then echo "lint: FAILED (see docs/design.md section 4)"; exit 1; fi; \
 	echo "lint: OK"
 	@CC=$(CC_PC) sh tools/check-banked.sh $(SMS_BANKED_HDR)
+	@sh tools/check-spark-banks.sh 0 $(SMS_BANK1_SRC) 1 $(SMS_BANK2_SRC) 2 $(SMS_BANK3_SRC)
 
 # ---- PC ----------------------------------------------------------------
 PC_CORE_OBJ := $(CORE_SRC:src/core/%.c=$(BUILD)/pc/core/%.o)
@@ -403,6 +406,17 @@ $(SMS_DIR)/bustinballs.sms: $(SMS_DIR)/bustinballs.ihx
 	$(MAKESMS) $< $@
 
 sms: $(SMS_DIR)/bustinballs.sms
+
+# Spark build (src/spark/Makefile). Needs the franklyn-spark repo as a sibling
+# checkout (ROOT there, overridable); skips with a message when it is absent,
+# so the other targets work everywhere. The pragmas it exercises are also
+# covered by `make lint` (tools/check-spark-banks.sh).
+spark:
+	@if [ -f ../franklyn-spark/spark-sdk/templates/spark-sdcc.mk ]; then \
+	  $(MAKE) -C src/spark; \
+	else \
+	  echo "spark: skipping - no Spark SDK at ../franklyn-spark (sibling checkout required, see src/spark/README.md)"; \
+	fi
 
 run: sms
 	@case "$(TV)" in ntsc|pal) ;; *) echo "TV must be ntsc or pal" >&2; exit 1;; esac
