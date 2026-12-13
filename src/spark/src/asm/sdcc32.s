@@ -15,22 +15,37 @@
 ;
 ; Bit loops only. _divulong requires a non-zero divisor, as every core
 ; caller already guarantees.
+;
+; Performance: 32 IX-relative iterations are several times slower than
+; SDCC's own helpers. Current callers are rare (bignum.c, world_setup.c
+; rebalance), so this is fine for now; measure in Spark.Sre before
+; step 2 and only optimise (e.g. 16x16 partial products) if profiling
+; shows it matters. IY is preserved, and so is EDHL (parameter 1):
+; the frame is allocated with BC pushes, not HL/DE arithmetic.
 
 	.module sdcc32
 
 	.globl __mullong
+	.globl _bb_mullong
 	.globl __divulong
 
 	.area _CODE
 
 ; __mullong: low 32 bits of a * b. Frame: ua -12..-9, ub -8..-5, r -4..-1.
+; _bb_mullong is the same entry point under a C-friendly name: SDCC
+; predeclares _mullong as signed long, so main.c cannot declare it
+; uint32_t without conflicting with the builtin.
+_bb_mullong:
 __mullong:
 	push ix
 	ld ix, #0
 	add ix, sp
-	ld iy, #-12
-	add iy, sp
-	ld sp, iy
+	push bc
+	push bc
+	push bc
+	push bc
+	push bc
+	push bc
 	ld -12 (ix), e
 	ld -11 (ix), d
 	ld -10 (ix), l
@@ -89,9 +104,16 @@ __divulong:
 	push ix
 	ld ix, #0
 	add ix, sp
-	ld iy, #-20
-	add iy, sp
-	ld sp, iy
+	push bc
+	push bc
+	push bc
+	push bc
+	push bc
+	push bc
+	push bc
+	push bc
+	push bc
+	push bc
 	ld -20 (ix), e
 	ld -19 (ix), d
 	ld -18 (ix), l
