@@ -1,0 +1,16 @@
+{
+  "title": "Bustin' Balls",
+  "publisher": "Bustin' Balls",
+  "gameId": "0xBB000001",
+  "buildDate": 20261213,
+  "bankCount": 4,
+  "resetVector": "0xC000",
+  "nmiVector": "0xFFF0",
+  "irqVector": "0xFFF5",
+  "banks": [
+    "build/linked/banks/bank0.bin",
+    "build/linked/banks/bank1.bin",
+    "build/linked/banks/bank2.bin",
+    "build/linked/banks/bank3.bin"
+  ]
+}
