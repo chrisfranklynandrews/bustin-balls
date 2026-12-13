@@ -5,6 +5,11 @@
  * world.c so it can live in a ROM bank on SMS (bank 3; design.md section 7
  * "ROM layout"); world_step and its helpers stay in bank 0.
  */
+#ifdef BB_SPARK_BANKED
+/* Spark build: cartridge bank 2 (see src/spark/Makefile). */
+#pragma codeseg BANK2
+#pragma constseg BANK2
+#endif
 #include "world.h"
 #include "world_int.h"
 #include "field_build.h"

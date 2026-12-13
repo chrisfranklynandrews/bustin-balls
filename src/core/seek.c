@@ -3,6 +3,11 @@
  * bounce or once every SEEK_PERIOD ticks per ball, so it lives in a ROM bank
  * on SMS (Makefile SMS_BANK1_SRC) to keep bank 0 free for per-frame code.
  */
+#ifdef BB_SPARK_BANKED
+/* Spark build: cartridge bank 0 (see src/spark/Makefile). */
+#pragma codeseg BANK0
+#pragma constseg BANK0
+#endif
 #include "seek.h"
 #include "world_int.h"
 

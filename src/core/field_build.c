@@ -3,6 +3,11 @@
  * when a stage loads, so it lives in a ROM bank (Makefile SMS_BANK1_SRC);
  * the per-hit field code stays in field.c in bank 0.
  */
+#ifdef BB_SPARK_BANKED
+/* Spark build: cartridge bank 0 (see src/spark/Makefile). */
+#pragma codeseg BANK0
+#pragma constseg BANK0
+#endif
 #include <string.h>
 #include "field_build.h"
 

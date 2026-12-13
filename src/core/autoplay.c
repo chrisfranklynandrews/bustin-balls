@@ -1,3 +1,8 @@
+#ifdef BB_SPARK_BANKED
+/* Spark build: cartridge bank 0 (see src/spark/Makefile). */
+#pragma codeseg BANK0
+#pragma constseg BANK0
+#endif
 #include "autoplay.h"
 
 /* Option encoding: 0..3 = ball of type t; 4 + t*2 + kind = upgrade. */

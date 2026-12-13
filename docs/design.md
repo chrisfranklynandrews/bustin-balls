@@ -433,6 +433,14 @@ bool game_upgrade(GameState *g, BallTypeId t, UpgradeKind k);
 void game_prestige(GameState *g);
 ```
 
+### Spark port — in progress (step 1 built)
+
+A Spark front-end lives in `src/spark/` beside `src/sms/`, built with the Spark SDK's `spark-sdcc.mk` from the sibling franklyn-spark checkout (`src/spark/Makefile`, `src/spark/README.md`). Same SDCC 4.6.0 and calling convention; `src/core` carries over unchanged except banking: banked modules carry guarded `#pragma codeseg BANKk` lines active only under `-DBB_SPARK_BANKED` (SMS banks 1/2/3 are Spark banks 0/1/2; the last bank is the fixed bank on Spark, bank 0 on SMS — see `src/core/bb_types.h`). SDCC's 32-bit helpers land in `_HOME`, which Spark's crt0 does not copy to RAM, so `src/spark/src/asm/sdcc32.s` provides `__mullong`/`__divulong` in the fixed bank.
+
+Decisions (owner, 2026-12-13): field stays **24×24**; **tile balls are dropped** on Spark (a larger real-ball pool replaces them; measure first); saves become **one slot** (Spark's save service writes one payload — the same `save.c` bytes, one 768-byte slot plus the options block, instead of two alternating slots); no Spark-only additions (music, samples, HUD changes) in v1.
+
+Step 1 (built and verified): a headless Spark build of the core runs the seeded boot path and simulation and publishes checksums in RAM globals (`src/spark/src/c/main.c`): `core_checksum(1, 1000) == 0x3930`, `(12345, 5000) == 0xA9C0`, and the 1000-tick world/economy checksums (`0x9AFD`/`0xFAF1` after `econ_collect`) that `test_boot_golden` pins on PC and Z80 with the identical sequence — read back through the `.noi` symbols in Spark.Sre's runner, plus a save pack/unpack/repack round trip. Spark's crt0 does not clear RAM, so `main.c` zeroes `_DATA` before any core call (core statics such as the level-pick and SCI-format caches assume zero-init). Graphics (step 2) not started.
+
 ---
 
 ## 9. Open questions (gathered)

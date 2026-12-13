@@ -1,3 +1,8 @@
+#ifdef BB_SPARK_BANKED
+/* Spark build: cartridge bank 1 (see src/spark/Makefile). */
+#pragma codeseg BANK1
+#pragma constseg BANK1
+#endif
 #include "prestige.h"
 
 /* ===================== Tuning tables (placeholders) =====================

@@ -148,5 +148,10 @@ Not needed: the SMS build runs fast enough in Emulicious to play and judge the g
 - ✅ DEBUG page only in the debug ROM (`make sms DEBUG=1`, `make run DEBUG=1`; design.md §7 "Debug ROM"). The release ROM leaves out the page, profiler, auto-buy and the bot.
 - ✅ Bank 0 room: `world.c` split, its setup half moved to bank 3 (`world_setup.c`): bank 0 free went from 362 bytes to about 3.7KB (design.md §7 "ROM layout").
 
+## Phase 11 — Spark port (in progress)
+- ✅ Step 1 (core on Spark): headless build of `src/core` via the Spark SDK template (`src/spark/`), guarded banking pragmas (Spark 0/1/2 = SMS 1/2/3, fixed = last bank), fixed-bank 32-bit helpers (`sdcc32.s`, SDCC's are in `_HOME` which Spark crt0 does not copy). Seeded boot + 1000-tick simulation + save round trip verified in Spark.Sre against the PC/Z80 goldens (`test_boot_golden`, `core_checksum` 0x3930/0xA9C0); `make spark` builds it when the franklyn-spark sibling checkout is present, and `make lint` ties the bank pragmas to the SMS bank lists.
+- Decisions (owner, 2026-12-13, design.md §8): 24×24 field kept; tile balls dropped on Spark; single-slot saves; no Spark-only additions in v1.
+- ⏳ Step 2: field and balls playable (tiles, field layer, ball sprites). Then HUD/run shop/pause menu, single-slot saves surviving restart, sound via `spark/music.h`, title and polish; real-ball pool raised by measurement.
+
 ## Later — Amiga 1200
 - Compile the core with a 68k toolchain; build the AGA renderer.
