@@ -64,4 +64,22 @@ Two constraints to know:
   fails loudly in `spark-bank-image.mjs`; add a replacement helper to
   `sdcc32.s` rather than working around it.
 
-Graphics (step 2 of the port brief) has not started.
+## Step 2: field and balls (current state)
+
+The game now plays: after the boot checks, `gfx_init()` uploads the
+palettes (SMS colours mapped to banks 0/1), a black gradient backdrop,
+the packed brick/flash/debris/diamond tiles and the ball sprites
+(`src/c/tile_data_packed.c`, generated from `src/sms/tile_data.c` by
+`node tools/convert_spark_tiles.mjs` — rerun it after any `tilec.c`
+change), and a new game starts at stage 1. Each frame: VBlank →
+`gfx_draw_dirty()` (2-row sweep after a stage load, otherwise ≤8 dirty
+bricks with hit-flash/debris effects) → `gfx_draw_balls()` (sprite DMA)
+→ `simulate()` (5 ticks in 6 frames, `econ_collect` 5×/s, stage advance
+on clear). Drawing precedes the simulation so every VRAM write lands in
+the VBlank window (the display trails the sim by one frame).
+
+Headless checks (in addition to the boot table above): `g_bb_stage`
+reaches 2 (stage 1 clears), `g_bb_alive`/`g_bb_ticks` advance, and the
+runner's dropped-VRAM-write count stays 0. Measured at 1 ball: CPU
+~8% of a frame, VRAM work ≤47% into VBlank. No input yet (the HUD/shop
+and pause menu are step 3); sound and saves are steps 4–5.
