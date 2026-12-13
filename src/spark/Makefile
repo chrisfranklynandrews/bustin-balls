@@ -11,7 +11,9 @@
 # Per-frame code (world_step, field, ...) stays in the fixed bank.
 
 PROJECT := bustin-balls-spark
-ROOT := ../../../franklyn-spark/spark-sdk
+# The Spark SDK root (spark-sdk/ inside the franklyn-spark sibling checkout).
+# Override with `make ROOT=/path/to/spark-sdk` or an environment ROOT.
+ROOT ?= ../../../franklyn-spark/spark-sdk
 
 BANK_COUNT := 4
 C_SOURCE_DIRS := src/c ../../src/core
@@ -19,3 +21,10 @@ C_STANDARD := --std-c11
 PROJECT_CFLAGS := -DBB_SPARK_BANKED
 
 include $(ROOT)/templates/spark-sdcc.mk
+
+# Stamp buildDate in the packaging metadata with today's date at packaging
+# time (rewrites packaging/spk-metadata.json only when the date changes).
+.PHONY: gen-metadata
+package: gen-metadata
+gen-metadata:
+	@$(NODE) -e 'const fs=require("fs");const p="packaging/spk-metadata.json";const m=JSON.parse(fs.readFileSync(p,"utf8"));const d=new Date();const t=d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate();if(m.buildDate!==t){m.buildDate=t;fs.writeFileSync(p,JSON.stringify(m,null,2)+"\n");}'

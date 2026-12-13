@@ -5,9 +5,17 @@
  * A save slot is SAVE_SLOT_SIZE bytes: magic, format version, sequence
  * number, payload, then a Fletcher-16 checksum (mod-256 sums) over everything before it.
  * All values are written byte by byte, little-endian, so every platform
- * produces the same bytes. The platform keeps two slots and always
+ * produces the same bytes. On SMS the platform keeps two slots and always
  * overwrites the older (or invalid) one; loading takes the newest valid one,
  * so a corrupted or half-written slot falls back to the other.
+ *
+ * Spark contract (owner decision, design.md section 8): Spark's save
+ * service holds one payload, so the Spark platform keeps a SINGLE slot -
+ * one SAVE_SLOT_SIZE image (plus its separate 5-byte options block). The
+ * load path is: read the stored payload into one buffer, save_valid(buf),
+ * then save_unpack(buf, ...); save_newest is not used (there is no second
+ * slot to fall back to, so a corrupted payload counts as no save). The
+ * slot bytes themselves are identical on both platforms.
  *
  * Saved: the prestige state (Meta), the run's persistent state (cash, stage,
  * upgrade levels, balls bought, run diamonds and bricks) and owned balls per
@@ -32,7 +40,7 @@
 
 #define SAVE_VERSION   4u      /* 2: mod-256 Fletcher; 3: prestige caches, PP gain; 4: tuning ids */
 #define SAVE_SLOT_SIZE 768u      /* 722 used (checked at compile time) */
-#define SAVE_SLOTS     2u
+#define SAVE_SLOTS     2u      /* SMS keeps two slots (save_newest below); Spark keeps one (see header) */
 
 /* SaveState.flags */
 #define SAVE_BETWEEN_RUNS 0x01u  /* saved in the shop after a prestige, no run going */

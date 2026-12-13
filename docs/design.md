@@ -439,7 +439,7 @@ A Spark front-end lives in `src/spark/` beside `src/sms/`, built with the Spark 
 
 Decisions (owner, 2026-12-13): field stays **24×24**; **tile balls are dropped** on Spark (a larger real-ball pool replaces them; measure first); saves become **one slot** (Spark's save service writes one payload — the same `save.c` bytes, one 768-byte slot plus the options block, instead of two alternating slots); no Spark-only additions (music, samples, HUD changes) in v1.
 
-Step 1 (built and verified): a headless Spark build of the core runs the seeded boot path and simulation and publishes checksums in RAM globals (`src/spark/src/c/main.c`): `core_checksum(1, 1000) == 0x3930`, `(12345, 5000) == 0xA9C0`, a deterministic 1000-tick world/economy checksum pair, and a save pack/validate round trip — read back through the `.noi` symbols in Spark.Sre's runner. Graphics (step 2) not started.
+Step 1 (built and verified): a headless Spark build of the core runs the seeded boot path and simulation and publishes checksums in RAM globals (`src/spark/src/c/main.c`): `core_checksum(1, 1000) == 0x3930`, `(12345, 5000) == 0xA9C0`, and the 1000-tick world/economy checksums (`0x9AFD`/`0xFAF1` after `econ_collect`) that `test_boot_golden` pins on PC and Z80 with the identical sequence — read back through the `.noi` symbols in Spark.Sre's runner, plus a save pack/unpack/repack round trip. Spark's crt0 does not clear RAM, so `main.c` zeroes `_DATA` before any core call (core statics such as the level-pick and SCI-format caches assume zero-init). Graphics (step 2) not started.
 
 ---
 

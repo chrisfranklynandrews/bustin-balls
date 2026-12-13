@@ -16,21 +16,29 @@ make        # builds dist/bustin-balls-spark.spk (+ .noi symbols, .lines)
 make clean
 ```
 
+`make spark` from the repo root does the same when the sibling checkout
+is present (and prints a skip message when it is not). If the SDK lives
+elsewhere, point `ROOT` at its `spark-sdk/` directory:
+`make ROOT=/path/to/spark-sdk` (or set it in the environment).
+
 ## Step 1: core check (current state)
 
-`src/c/main.c` is headless: it runs the seeded boot path
-(`world_init` → `meta_init` → `meta_start_run`), 1000 `world_step` ticks,
-and a save pack/validate round trip, then parks in the VBlank loop.
-Results are published in RAM globals (symbols in `dist/*.noi`, readable
-in Spark.Sre's debugger):
+`src/c/main.c` is headless: it zeroes `_DATA` (Spark's crt0 does not
+clear RAM — see `src/asm/bsszero.s`), runs the seeded boot path
+(`world_init` → `meta_init` → `meta_start_run`), 1000 `world_step` ticks
+and `econ_collect`, then a save pack → unpack → repack round trip, and
+parks in the VBlank loop. Results are published in RAM globals (symbols
+in `dist/*.noi`, readable in Spark.Sre's debugger):
 
 | Global | Expected |
 |---|---|
 | `g_bb_check_rng_1` | `0x3930` (`core_checksum(1, 1000)`, golden) |
 | `g_bb_check_rng_2` | `0xA9C0` (`core_checksum(12345, 5000)`, golden) |
 | `g_bb_mul_test` / `g_bb_div_test` | `0x242D2080` / `0x006C6144` (`src/asm/sdcc32.s` self-tests) |
-| `g_bb_world_checksum` / `g_bb_econ_checksum` | `0x9AFD` / `0xFAE3` (deterministic; no golden — sim tests use fixture levels) |
-| `g_bb_save_valid`, `g_bb_done` | `1`, `1` |
+| `g_bb_mul_failures` / `g_bb_div_failures` | `0` / `0` (edge-case vector sets) |
+| `g_bb_world_checksum` / `g_bb_econ_checksum` | `0x9AFD` / `0xFAF1` (goldens in `test_boot_golden`, `tests/test_sim.c` — same seeded sequence on PC/Z80) |
+| `g_bb_world_golden_ok` / `g_bb_econ_golden_ok` | `1` / `1` |
+| `g_bb_save_valid`, `g_bb_save_unpack_ok`, `g_bb_save_econ_match`, `g_bb_save_meta_match`, `g_bb_done` | all `1` |
 
 `g_bb_done` flips to 1 when the seeded run finishes (about 26 frames in;
 the compute before the first VBlank wait overruns the early frames,
@@ -39,6 +47,21 @@ which is fine — nothing is displayed yet).
 Banks: bank 0 = bignum/economy/levels/field_build/seek/autoplay,
 bank 1 = prestige/save, bank 2 = world_setup/level data, bank 3 (fixed) =
 world/field/rng/core + this front-end. Per-frame code stays fixed-bank,
-as on SMS.
+as on SMS. `make lint` (tools/check-spark-banks.sh) ties these pragmas
+to the SMS bank lists in the root Makefile.
+
+Two constraints to know:
+
+- **Bank 0 headroom.** `autoplay.c` (the debug bot, excluded from SMS
+  release builds) is linked here because the SDK template compiles every
+  `.c` in `C_SOURCE_DIRS`; it is unused by this front-end. Bank 0 was
+  14,981 of 16,384 bytes at step 1 (about 1.4 KB free) — watch it before
+  adding bank-0 code, or teach the template to exclude files.
+- **Forbidden 32-bit operators.** Only `__mullong`/`__divulong` are
+  replaced (`src/asm/sdcc32.s`). A `uint32_t %`, or signed 32-bit
+  division/modulo, in code linked into this build pulls the matching
+  SDCC helper from `_HOME` — which Spark cannot run. The build then
+  fails loudly in `spark-bank-image.mjs`; add a replacement helper to
+  `sdcc32.s` rather than working around it.
 
 Graphics (step 2 of the port brief) has not started.
