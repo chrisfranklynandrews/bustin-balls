@@ -433,7 +433,7 @@ bool game_upgrade(GameState *g, BallTypeId t, UpgradeKind k);
 void game_prestige(GameState *g);
 ```
 
-### Spark port — in progress (step 1 built)
+### Spark port — in progress (step 2 built)
 
 A Spark front-end lives in `src/spark/` beside `src/sms/`, built with the Spark SDK's `spark-sdcc.mk` from the sibling franklyn-spark checkout (`src/spark/Makefile`, `src/spark/README.md`). Same SDCC 4.6.0 and calling convention; `src/core` carries over unchanged except banking: banked modules carry guarded `#pragma codeseg BANKk` lines active only under `-DBB_SPARK_BANKED` (SMS banks 1/2/3 are Spark banks 0/1/2; the last bank is the fixed bank on Spark, bank 0 on SMS — see `src/core/bb_types.h`). SDCC's 32-bit helpers land in `_HOME`, which Spark's crt0 does not copy to RAM, so `src/spark/src/asm/sdcc32.s` provides `__mullong`/`__divulong` in the fixed bank.
 
