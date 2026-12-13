@@ -1,11 +1,12 @@
 /*
  * main.c - Spark front-end.
  *
- * Boot: zero _DATA (crt0 does not clear RAM), run the step-1 self-checks
- * (32-bit helper vectors, RNG goldens, the seeded boot-sequence golden,
- * a save pack/unpack/repack round trip on the scratch state), upload the
- * graphics, then start a new game (seed 1, a fresh run at stage 1 -
- * the same boot the SMS front-end does for a new save).
+ * Boot: zero _DATA (crt0 does not clear RAM), bring the video hardware
+ * up (hidden sprites, black gradient - never undefined video state),
+ * run the step-1 self-checks (32-bit helper vectors, RNG goldens, the
+ * seeded boot-sequence golden, a save pack/unpack/repack round trip on
+ * the scratch state), then start a new game (seed 1, a fresh run at
+ * stage 1 - the same boot the SMS front-end does for a new save).
  *
  * Loop (step 2: field and balls; HUD/shop/menu come in step 3):
  *   spark_wait_vblank()   - VRAM writes only land in VBlank
@@ -158,6 +159,11 @@ static void boot_checks(void)
     hash1 = buf_hash(s_save_buf, SAVE_SLOT_SIZE);
 
     world_init(&s_world, 9u); /* as in tests/test_save.c: unpack needs a seeded world */
+    /* Zero the targets first: unpacking into the objects just packed would
+     * let any field it fails to overwrite keep its packed value and pass
+     * the comparisons spuriously. */
+    memset(&s_meta, 0, sizeof s_meta);
+    memset(&s_run, 0, sizeof s_run);
     flags = save_unpack(s_save_buf, &s_meta, &s_run, &s_world);
     g_bb_save_econ_match = (econ_checksum(&s_run) == g_bb_econ_checksum) ? 1u : 0u;
     g_bb_save_meta_match = (meta_checksum(&s_meta) == meta_cs) ? 1u : 0u;
@@ -168,7 +174,14 @@ static void boot_checks(void)
     seq = 0u;
     g_bb_save_unpack_ok = (hash1 == hash2 && save_valid(s_save_buf, &seq) && seq == 1u) ? 1u : 0u;
 
-    g_bb_done = 1u;
+    /* Done means passed: a runner gating on g_bb_done must not treat
+     * failed goldens as success. */
+    g_bb_done = (g_bb_mul_test == 0x242D2080u && g_bb_div_test == 0x006C6144u &&
+                 g_bb_mul_failures == 0u && g_bb_div_failures == 0u &&
+                 g_bb_check_rng_1 == 0x3930u && g_bb_check_rng_2 == 0xA9C0u &&
+                 g_bb_world_golden_ok && g_bb_econ_golden_ok &&
+                 g_bb_save_valid && g_bb_save_unpack_ok &&
+                 g_bb_save_econ_match && g_bb_save_meta_match) ? 1u : 0u;
 }
 
 /*
@@ -235,10 +248,12 @@ void main(void)
     memset(&s_run, 0, sizeof s_run);
     memset(s_save_buf, 0, sizeof s_save_buf);
 
+    /* Video up first (black screen, sprites hidden) while the checks run
+     * their ~26 frames of compute, then a new game (seed 1, as on SMS
+     * for a new save). */
+    gfx_init();
     boot_checks();
 
-    /* Graphics, then a new game (seed 1, as on SMS for a new save). */
-    gfx_init();
     world_init(&s_world, 1u);
     meta_init(&s_meta);
     meta_start_run(&s_meta, &s_run, &s_world);

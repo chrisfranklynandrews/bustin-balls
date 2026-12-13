@@ -23,24 +23,17 @@
 #define GFX_FIELD_X 4u
 #define GFX_FIELD_Y 3u
 
-#define GFX_PARTS         7u
-#define GFX_STATES        4u
-#define GFX_OUTLINES      4u
-#define GFX_DEBRIS_FRAMES 2u
+/* Tile layout and the pure per-cell lookups (shared with the host tests). */
+#include "gfx_tiles.h"
 
 #define TILE_BLANK        0u
-#define TILE_BRICK_BASE   96u
-#define TILE_FLASH_BASE   208u
-#define TILE_DEBRIS_BASE  215u
-#define TILE_DIAMOND_BASE 229u
-#define gfx_brick_index(part, state, outline) \
-    ((uint16_t)(TILE_BRICK_BASE + (uint16_t)((outline) * GFX_STATES + (state)) * GFX_PARTS + (part)))
 
 /* Palettes (banks) and the tile byte counts must match tile_data_packed.c. */
 #define GFX_PAL_BANK_FIELD  0u
 #define GFX_PAL_BANK_SPRITE 1u
 #define BB_BRICK_TILES_BYTES  4768u /* tiles 96..244 */
 #define BB_SPRITE_TILES_BYTES 384u  /* sprite tiles 0..11: balls, then icons */
+#define BB_BALL_SPRITE_BYTES  128u  /* the 4 ball tiles (icons: step 3, layer upload) */
 #define BB_TILE_DATA_BANK     2u    /* constseg BANK2 in tile_data_packed.c */
 
 /* Upload palettes, gradient backdrop, tiles and sprites; clear the field
