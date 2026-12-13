@@ -6,6 +6,8 @@
 #include "field_build.h"
 #include "economy.h"
 #include "level_data.h"
+/* The Spark front-end's pure tile lookups (no Spark headers needed). */
+#include "../src/spark/src/c/gfx_tiles.h"
 
 #define w (test_world[0])  /* too big for the Z80 stack */
 
@@ -470,6 +472,54 @@ static void test_levels_play(void)
     CHECK(cleared);
 }
 
+/* Spark == SMS tile lookups for every size/state/outline/cell: the Spark
+ * front-end's gfx_tiles.h must agree with the SMS layout in src/sms/gfx.h
+ * (brick base 96, flash 208, debris 215, diamond 229; index =
+ * base + (outline*4 + state)*7 + part, diamond = 229 + outline*4 + state).
+ * Expected values are computed from that layout here, independently. */
+static void test_spark_tile_lookups(void)
+{
+    Brick b;
+    uint8_t si, state, outline, cx, cy, frame, size, bw, bh, part, info;
+
+    for (si = 0u; si < BRICK_SIZES; si++) {
+        size = si;
+        bw = brick_w(size);
+        bh = brick_h(size);
+        for (state = 0u; state < 4u; state++) {
+            for (outline = 0u; outline < 4u; outline++) {
+                info = (uint8_t)(size | BI_ALIVE);
+                if (outline & 1u) info = (uint8_t)(info | BI_POISONED);
+                if (outline & 2u) info = (uint8_t)(info | BI_CASH);
+                b.hp = (uint16_t)((uint16_t)state << 14);
+                b.x = 0u;
+                b.y = 0u;
+                b.info = info;
+                for (cy = 0u; cy < bh; cy++) {
+                    for (cx = 0u; cx < bw; cx++) {
+                        uint16_t want;
+                        if (size == BRICK_LARGE) part = (uint8_t)(cy * 2u + cx);
+                        else if (size == BRICK_RECT) part = (uint8_t)(4u + cx);
+                        else part = 6u;
+                        want = (uint16_t)(96u + (uint16_t)((outline * 4u + state) * 7u + part));
+                        CHECK_EQ16(spark_gfx_brick_tile(&b, cx, cy), want);
+                        CHECK_EQ16(spark_gfx_flash_tile(&b, cx, cy), (uint16_t)(208u + part));
+                        for (frame = 0u; frame < 2u; frame++)
+                            CHECK_EQ16(spark_gfx_debris_tile(&b, cx, cy, frame),
+                                       (uint16_t)(215u + (uint16_t)frame * 7u + part));
+                    }
+                }
+                /* Diamond: a small brick with a gem, one tile per state. */
+                if (size == BRICK_SMALL) {
+                    b.info = (uint8_t)(info | BI_DIAMOND);
+                    CHECK_EQ16(spark_gfx_brick_tile(&b, 0u, 0u),
+                               (uint16_t)(229u + outline * 4u + state));
+                }
+            }
+        }
+    }
+}
+
 /* The seeded boot sequence the Spark step-1 front-end runs (src/spark):
  * world_init(1) -> meta_init -> meta_start_run -> 1000 world_step ticks ->
  * econ_collect. Golden checksums pin it on PC and Z80, and the Spark build
@@ -509,4 +559,5 @@ void test_sim(void)
     test_ball_brick();
     test_sim_crosscheck();
     test_boot_golden();
+    test_spark_tile_lookups();
 }
