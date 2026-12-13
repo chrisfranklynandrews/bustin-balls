@@ -2,6 +2,11 @@
  * save.c - save games, see save.h. Runs only when saving or loading, so it
  * lives in a ROM bank on SMS (Makefile SMS_BANK2_SRC).
  */
+#ifdef BB_SPARK_BANKED
+/* Spark build: cartridge bank 1 (see src/spark/Makefile). */
+#pragma codeseg BANK1
+#pragma constseg BANK1
+#endif
 #include "save.h"
 #include "levels.h"
 #include <string.h>

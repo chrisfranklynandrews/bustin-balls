@@ -21,8 +21,13 @@
  * SDCC's bank-switching trampoline. Empty in every other build. Every public
  * function of a banked module must carry it, in the header and the
  * definition (`make lint` checks the headers).
+ *
+ * The Spark build defines BB_SPARK_BANKED instead (src/spark/Makefile): the
+ * same modules are banked there too, by guarded `#pragma codeseg BANKk` in
+ * each banked .c file (Spark banks are SMS banks minus one: SMS bank 0 is
+ * the fixed bank on both, so SMS 1/2/3 become Spark 0/1/2).
  */
-#ifdef BB_SMS_BANKED
+#if defined(BB_SMS_BANKED) || defined(BB_SPARK_BANKED)
 #define BB_BANKED __banked
 #else
 #define BB_BANKED

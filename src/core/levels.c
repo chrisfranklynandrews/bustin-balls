@@ -1,3 +1,8 @@
+#ifdef BB_SPARK_BANKED
+/* Spark build: cartridge bank 0 (see src/spark/Makefile). */
+#pragma codeseg BANK0
+#pragma constseg BANK0
+#endif
 #include "levels.h"
 #include "field_build.h"
 #include "level_data.h"
