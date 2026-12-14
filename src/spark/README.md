@@ -49,10 +49,11 @@ for success). The checks take about 26 frames of compute before the
 game starts (the display shows the black gradient meanwhile).
 
 Banks: bank 0 = bignum/economy/levels/field_build/seek/autoplay,
-bank 1 = prestige/save, bank 2 = world_setup/level data +
-`tile_data_packed.c` (the brick/ball tile bytes), bank 3 (fixed) =
-world/field/rng/core + this front-end. Per-frame code stays fixed-bank,
-as on SMS. `make lint` (tools/check-spark-banks.sh) ties these pragmas
+bank 1 = prestige/save + panel/menu (front-end), bank 2 =
+world_setup/level data + `tile_data_packed.c` (the brick/ball tile
+bytes), bank 3 (fixed) = world/field/rng/core + this front-end's loop,
+text and flash. Per-frame field code stays fixed-bank, as on SMS.
+`make lint` (tools/check-spark-banks.sh) ties these pragmas
 to the SMS bank lists in the root Makefile.
 
 Two constraints to know:
@@ -69,7 +70,7 @@ Two constraints to know:
   fails loudly in `spark-bank-image.mjs`; add a replacement helper to
   `sdcc32.s` rather than working around it.
 
-## Step 2: field and balls (current state)
+## Step 2: field and balls
 
 The game now plays: after the boot checks, `gfx_init()` uploads the
 palettes (SMS colours mapped to banks 0/1), a black gradient backdrop,
@@ -77,14 +78,54 @@ the packed brick/flash/debris/diamond tiles and the ball sprites
 (`src/c/tile_data_packed.c`, generated from `src/sms/tile_data.c` by
 `node tools/convert_spark_tiles.mjs` — rerun it after any `tilec.c`
 change), and a new game starts at stage 1. Each frame: VBlank →
-`gfx_draw_dirty()` (2-row sweep after a stage load, otherwise ≤8 dirty
+`gfx_draw_dirty()` (1-row sweep after a stage load, otherwise ≤6 dirty
 bricks with hit-flash/debris effects) → `gfx_draw_balls()` (sprite DMA)
 → `simulate()` (5 ticks in 6 frames, `econ_collect` 5×/s, stage advance
 on clear). Drawing precedes the simulation so every VRAM write lands in
-the VBlank window (the display trails the sim by one frame).
+the VBlank window (the display trails the sim by one frame). Sweep and
+dirty rows are composed in RAM and DMA'd (`spark_vram_copy`), not written
+byte by byte through the port.
 
 Headless checks (in addition to the boot table above): `g_bb_stage`
 reaches 2 (stage 1 clears), `g_bb_alive`/`g_bb_ticks` advance, and the
 runner's dropped-VRAM-write count stays 0. Measured at 1 ball: CPU
-~8% of a frame, VRAM work ≤47% into VBlank. No input yet (the HUD/shop
-and pause menu are step 3); sound and saves are steps 4–5.
+~8% of a frame, VRAM work ≤47% into VBlank.
+
+## Step 3: HUD, run shop and pause menu (current state)
+
+The side panel (tile columns 28–39) shows cash/stage/PP/diamonds/ball
+counts and runs the shop (Up/Down type, Left/Right action, A buys with
+hold-to-repeat, B cycles bulk once unlocked; selling is one at a time).
+Start opens the pause menu over the field (game keeps running, balls
+hidden): PRESTIGE, UPGRADES, DIAMONDS, OPTIONS, GLOSSARY, HELP pages,
+Left/Right to change page, A to buy/confirm, B or Start to close. Every
+boot opens on HELP, as on SMS. The prestige palette flash is in.
+
+Text is the boot font in layer 0 (white bank 15, dim bank 2 grey); the
+menu background is solid tiles on the main layer, so colour-0 text
+cells show black. Because VRAM writes land only in VBlank at ~145
+cycles a byte, all drawing happens right after `spark_wait_vblank()`
+(menu rows composed in RAM and DMA'd whole; panel rows budgeted a
+couple a frame; field sweep/dirty as in step 2), then input,
+formatting and simulation run for the next frame. Panel and menu are
+banked in cartridge bank 1.
+
+The VBlank pass is ordered **port-write work first** (panel text), DMA
+after (menu rows, field rows, sprite upload): a DMA that runs late just
+finishes at the next VBlank, while a port write that runs late is lost
+(the hardware drops it). Menu open/close VRAM work is deferred into that
+pass too (`menu_draw` handles it), and the menu window's foreground text
+is cleared a few rows a frame after closing.
+
+Controls: D-pad as on SMS, **A** = Button 1 (buy/confirm), **B** =
+Button 2 (bulk/close), **Start** = Pause (open/close menu). X/Y/L/R/
+Select are unused so far.
+
+Not yet: sound effects are stubbed (`src/c/sound.c`, step 5), saves
+and options persistence are stubs (`src/c/savegame.c`, step 4 — the
+OPTIONS page toggles live in RAM only), and there is no DEBUG menu
+page. Headless check: scripted pad input buys and sells a ball through
+the panel and navigates menu pages, with zero dropped VRAM writes
+(`tools/headless-check/`, see `HANDOVER.md`).
+
+Where things stand and what to do next: [`HANDOVER.md`](HANDOVER.md).

@@ -17,6 +17,7 @@
 #include <spark/frame.h>
 #include <spark/mmio.h>
 #include <spark/palette.h>
+#include <spark/text.h>
 #include <spark/video.h>
 
 #include "gfx.h"
@@ -48,6 +49,27 @@ static const uint16_t s_sprite_pal[16] = {
     0, 0, 0, 0, 0, 0, 0, 0,
 };
 
+/* Bank 2: dim text (SMS grey font: palette colour 2). Entry 1 is the ink;
+ * every other entry is black (unused). */
+static const uint16_t s_dim_pal[16] = {
+    SPK_RGB(0,0,0), SPK_RGB(2,2,2),
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+};
+
+/* Bank 3: menu background solid. Entry 1 (the solid tile's colour) is
+ * opaque black; entry 0 would be transparent and is never used. */
+static const uint16_t s_bg_pal[16] = { 0u };
+
+const uint16_t *gfx_palette(uint8_t bank)
+{
+    switch (bank) {
+    case 1u: return s_sprite_pal;
+    case 2u: return s_dim_pal;
+    case 3u: return s_bg_pal;
+    default: return s_field_pal;
+    }
+}
+
 /* Backdrop: solid black on every line (shows through colour-0 pixels). */
 static const uint16_t s_black[256] = { 0u };
 
@@ -69,6 +91,8 @@ void gfx_init(void)
     g_bb_init_phase = 2u;
     spark_palette_load((uint8_t)(GFX_PAL_BANK_FIELD * 16u), s_field_pal, 16u);
     spark_palette_load((uint8_t)(GFX_PAL_BANK_SPRITE * 16u), s_sprite_pal, 16u);
+    spark_palette_load((uint8_t)(GFX_PAL_BANK_DIM * 16u), s_dim_pal, 16u);
+    spark_palette_load((uint8_t)(GFX_PAL_BANK_BG * 16u), s_bg_pal, 16u);
     g_bb_init_phase = 3u;
     spark_gradient_load(0u, s_black, 240u);
     spark_gradient_scroll(0u); /* register is undefined at power-on; only 240 of 512 entries are loaded */
@@ -87,16 +111,28 @@ void gfx_init(void)
     spark_vram_copy(SPARK_VRAM_SPRITE_TILE(0u),
                     bb_sprite_tiles, BB_TILE_DATA_BANK, BB_BALL_SPRITE_BYTES);
 
+    /* HUD icons (bb_sprite_tiles tiles 4..11) as foreground-layer patterns
+     * at tiles 256..263, and the solid menu-background tile on the main
+     * layer (every byte 0x11: colour 1, opaque black via bank 3). */
     g_bb_init_phase = 6u;
+    spark_vram_copy(SPARK_VRAM_TILE(SPARK_LAYER_FOREGROUND, TILE_ICON_BASE_SPRK),
+                    bb_sprite_tiles + BB_BALL_SPRITE_BYTES, BB_TILE_DATA_BANK, 256u);
+    spark_vram_fill(SPARK_VRAM_TILE(SPARK_MAIN_LAYER, TILE_SOLID_SPRK), 0x11u, 32u);
     spark_tilemap_fill(SPARK_MAIN_LAYER, 0u, 0u, 40u, 30u,
                        TILE_BLANK, spark_tile_attributes(GFX_PAL_BANK_FIELD, 0u));
+    /* Foreground tilemap to spaces (the boot font's blank glyph, tile 32):
+     * its VRAM contents at power-on are the font patterns, but the map
+     * itself is undefined. Text overwrites cells as needed. */
+    spark_tilemap_fill(SPARK_LAYER_FOREGROUND, 0u, 0u, 40u, 30u,
+                       32u, SPARK_TEXT_ATTRIBUTES);
     g_bb_init_phase = 7u;
     spark_sprites_hide(0u, SPARK_SPRITE_COUNT);
     g_bb_init_phase = 8u;
 
     spark_layer_scroll(SPARK_MAIN_LAYER, 0u, 0u);
     spark_layer_enable(SPARK_MAIN_LAYER, 0u);
-    spark_layer_disable(SPARK_LAYER_FOREGROUND);
+    spark_layer_scroll(SPARK_LAYER_FOREGROUND, 0u, 0u);
+    spark_layer_enable(SPARK_LAYER_FOREGROUND, 0u);
     spark_layer_disable(SPARK_LAYER_BACKGROUND);
 
     /* No sweep in progress, no FX live (the game start then requests a
@@ -161,8 +197,12 @@ static void paint_brick(const Brick *b, uint8_t mode)
 #define FX_MAX       12u
 #define FLASH_FRAMES 3u
 #define DEBRIS_LEN   4u
-#define DIRTY_PER_FRAME 8u
-#define SWEEP_ROWS   2u
+/* 6 (SMS uses 8): Spark port writes cost ~145 cycles a byte, so the
+   dirty budget must share the VBlank window with the panel draw. */
+#define DIRTY_PER_FRAME 6u
+/* 1 row a frame: a sweep row is ~10k cycles of port writes (145 a byte),
+   and it shares the VBlank window with the panel draw. */
+#define SWEEP_ROWS   1u
 
 static uint8_t s_fx_idx[FX_MAX], s_fx_time[FX_MAX];
 
@@ -221,23 +261,28 @@ static void draw_brick(World *w, uint8_t idx)
     }
 }
 
-/* One playfield row straight from the cell map. */
+/* One playfield row straight from the cell map, composed in RAM and
+ * DMA'd: 48 port writes would cost ~7k cycles (145 a byte), a DMA row
+ * a few hundred plus the compose loop. */
+static uint8_t s_rowbuf[GRID_W * 2u];
+
 static void draw_row(World *w, uint8_t y)
 {
     uint8_t x;
 
-    spark_vram_set_address(SPARK_VRAM_TILEMAP_ENTRY(SPARK_MAIN_LAYER,
-                                                    GFX_FIELD_X,
-                                                    (uint8_t)(GFX_FIELD_Y + y)));
     for (x = 0u; x < GRID_W; x++) {
         uint8_t idx = w->field.cells[y][x];
-        if (idx == BRICK_NONE) {
-            put_tile(TILE_BLANK);
-        } else {
+        uint16_t tile = TILE_BLANK;
+        if (idx != BRICK_NONE) {
             const Brick *b = &w->field.bricks[idx];
-            put_tile(gfx_brick_tile(b, (uint8_t)(x - b->x), (uint8_t)(y - b->y)));
+            tile = gfx_brick_tile(b, (uint8_t)(x - b->x), (uint8_t)(y - b->y));
         }
+        s_rowbuf[x * 2u] = SPARK_TILE_LOW(tile);
+        s_rowbuf[x * 2u + 1u] = spark_tile_entry_attributes(tile, GFX_PAL_BANK_FIELD, 0u);
     }
+    spark_vram_copy(SPARK_VRAM_TILEMAP_ENTRY(SPARK_MAIN_LAYER, GFX_FIELD_X,
+                                             (uint8_t)(GFX_FIELD_Y + y)),
+                    s_rowbuf, 0u, (uint16_t)(GRID_W * 2u));
 }
 
 /*
@@ -312,4 +357,36 @@ void gfx_draw_balls(const World *w)
 void gfx_request_redraw(World *w)
 {
     w->field.redraw_all = true;
+}
+
+bool gfx_sweep_active(void)
+{
+    return s_sweep_row < GRID_H;
+}
+
+void gfx_set_tile(uint8_t layer, uint8_t x, uint8_t y, uint16_t tile, uint8_t attributes)
+{
+    spark_vram_set_address(SPARK_VRAM_TILEMAP_ENTRY(layer, x, y));
+    SPARK_WRITE_VRAM_DATA(SPARK_TILE_LOW(tile));
+    SPARK_WRITE_VRAM_DATA(attributes);
+}
+
+void gfx_menu_bg(void)
+{
+    /* Full width, the field's rows: tile byte == attribute byte (both 3),
+     * so spark_tilemap_fill does it as one 3 KB DMA fill instead of 24 row
+     * transfers (which ate most of a VBlank). Columns outside the field
+     * stay solid until the next menu; the backdrop there is black too. */
+    spark_tilemap_fill(SPARK_MAIN_LAYER, 0u, GFX_FIELD_Y, SPARK_TILEMAP_SIZE, GRID_H,
+                       TILE_SOLID_SPRK, spark_tile_attributes(GFX_PAL_BANK_BG, 0u));
+}
+
+void gfx_hide_balls(void)
+{
+    uint8_t i;
+
+    for (i = 0u; i < SPARK_SPRITE_COUNT; i++)
+        spark_sprite_hide(&s_sprites[i]);
+    spark_sprites_upload(s_sprites, 0u, SPARK_SPRITE_COUNT);
+    s_uploaded = 0u;
 }

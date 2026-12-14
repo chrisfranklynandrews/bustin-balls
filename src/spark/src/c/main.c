@@ -6,32 +6,40 @@
  * run the step-1 self-checks (32-bit helper vectors, RNG goldens, the
  * seeded boot-sequence golden, a save pack/unpack/repack round trip on
  * the scratch state), then start a new game (seed 1, a fresh run at
- * stage 1 - the same boot the SMS front-end does for a new save).
+ * stage 1 - the same boot the SMS front-end does for a new save), draw
+ * the panel, and open the menu on HELP as on SMS.
  *
- * Loop (step 2: field and balls; HUD/shop/menu come in step 3):
- *   spark_wait_vblank()   - VRAM writes only land in VBlank
- *   gfx_draw_dirty()      - sweep/dirty bricks (fx = hit flash, debris)
- *   gfx_draw_balls()      - sprite DMA for the current ball pool
- *   simulate()            - 50 ticks/s on the 60 Hz frame (5 in 6),
- *                           econ_collect 5x/s, stage clear advances
- * Drawing precedes the simulation so every VRAM write is issued inside
- * the VBlank window; the display trails the sim by one frame, which
- * nothing can see. Published for headless checks (see .noi symbols):
- * g_bb_stage / g_bb_alive / g_bb_ticks / g_bb_nballs, plus the boot
- * checks: g_bb_check_rng_1 == 0x3930, g_bb_check_rng_2 == 0xA9C0,
- * g_bb_world_golden_ok / g_bb_econ_golden_ok == 1 (0x9AFD / 0xFAF1,
- * test_boot_golden in tests/test_sim.c), save flags == 1, the 32-bit
- * helper failure counters == 0, and g_bb_done == 1 once boot checks pass.
+ * Loop: spark_wait_vblank() -> VRAM work for this frame (menu rows, or
+ * panel rows + field dirty bricks + ball sprites; prestige flash) ->
+ * CPU work (input edges, panel/menu logic, simulation). VRAM writes
+ * land only in VBlank, so all drawing precedes the frame's compute;
+ * the display trails the sim by one frame, which nothing can see.
+ * Simulation: 50 ticks/s on the 60 Hz frame (5 in 6), econ_collect
+ * 5x/s, stage advance on clear; paused between runs (in the prestige
+ * shop) as on SMS.
+ *
+ * Published for headless checks (see .noi symbols): the boot checks
+ * (g_bb_check_rng_1 == 0x3930, g_bb_check_rng_2 == 0xA9C0,
+ * g_bb_world/econ_golden_ok == 1, save flags == 1, helper failure
+ * counters == 0, g_bb_done == 1 only if all of those passed) and the
+ * live game: g_bb_stage, g_bb_alive, g_bb_ticks, g_bb_nballs,
+ * g_bb_owned_total, g_bb_panel_type/act, g_bb_menu_open/page/between.
  */
 #include <string.h>
 
 #include <spark/frame.h>
+#include <spark/input.h>
 
 #include "core.h"
 #include "economy.h"
+#include "game.h"
 #include "gfx.h"
+#include "menu.h"
+#include "panel.h"
 #include "prestige.h"
 #include "save.h"
+#include "sound.h"
+#include "flash.h"
 #include "world.h"
 
 /* bsszero.s: zero _DATA before any core code runs (crt0 does not clear
@@ -61,18 +69,36 @@ uint8_t  g_bb_save_valid;
 uint8_t  g_bb_save_unpack_ok;
 uint8_t  g_bb_save_econ_match;
 uint8_t  g_bb_save_meta_match;
-uint8_t  g_bb_done; /* 1 once the boot checks below have passed */
+uint8_t  g_bb_done; /* 1 only when every boot check above passed */
 
 /* Live game state, published each frame for headless checks. */
 uint16_t g_bb_stage;
 uint8_t  g_bb_alive;
 uint8_t  g_bb_nballs;
 uint32_t g_bb_ticks;
+uint16_t g_bb_owned_total;
+uint16_t g_bb_cash_hi; /* whole units of run.cash, saturated (diagnostics) */
+uint8_t  g_bb_panel_type;
+uint8_t  g_bb_panel_act;
+uint8_t  g_bb_menu_open;
+uint8_t  g_bb_menu_page;
+uint8_t  g_bb_menu_between;
 
-static World   s_world;
-static Meta    s_meta;
-static Run     s_run;
+World w;
+Run   run;
+Meta  meta;
+
 static uint8_t s_save_buf[SAVE_SLOT_SIZE];
+
+uint16_t game_owned_total(void)
+{
+    uint16_t n = 0;
+    uint8_t t;
+    for (t = 0u; t < BALL_TYPES; t++) n = (uint16_t)(n + w.owned[t]);
+    return n;
+}
+
+const char *const bb_type_name[BALL_TYPES] = { "BAS", "HVY", "PSN", "SEK" };
 
 struct mulvec { uint32_t a, b, want; };
 struct divvec { uint32_t a, b, want; };
@@ -137,39 +163,39 @@ static void boot_checks(void)
     /* The seeded boot sequence (test_boot_golden): a new run at stage 1,
      * 1000 ticks, econ_collect - the checksums must match the PC/Z80
      * goldens, which proves the banked calls land in the right banks. */
-    world_init(&s_world, 1u);
-    meta_init(&s_meta);
-    meta_start_run(&s_meta, &s_run, &s_world);
+    world_init(&w, 1u);
+    meta_init(&meta);
+    meta_start_run(&meta, &run, &w);
     for (i = 0u; i < 1000u; i++)
-        world_step(&s_world);
-    econ_collect(&s_run, &s_world);
+        world_step(&w);
+    econ_collect(&run, &w);
 
-    g_bb_world_checksum = world_checksum(&s_world);
-    g_bb_econ_checksum = econ_checksum(&s_run);
+    g_bb_world_checksum = world_checksum(&w);
+    g_bb_econ_checksum = econ_checksum(&run);
     g_bb_world_golden_ok = (g_bb_world_checksum == 0x9AFDu) ? 1u : 0u;
     g_bb_econ_golden_ok = (g_bb_econ_checksum == 0xFAF1u) ? 1u : 0u;
-    meta_cs = meta_checksum(&s_meta);
+    meta_cs = meta_checksum(&meta);
 
     /* Save round trip: pack, validate, unpack (into the same objects,
      * whose checksums are recorded above), repack and compare. */
-    save_pack(s_save_buf, 1u, &s_meta, &s_run, &s_world, 0u);
+    save_pack(s_save_buf, 1u, &meta, &run, &w, 0u);
     seq = 0u;
     g_bb_save_valid = save_valid(s_save_buf, &seq) ? 1u : 0u;
     g_bb_save_seq = seq;
     hash1 = buf_hash(s_save_buf, SAVE_SLOT_SIZE);
 
-    world_init(&s_world, 9u); /* as in tests/test_save.c: unpack needs a seeded world */
+    world_init(&w, 9u); /* as in tests/test_save.c: unpack needs a seeded world */
     /* Zero the targets first: unpacking into the objects just packed would
      * let any field it fails to overwrite keep its packed value and pass
      * the comparisons spuriously. */
-    memset(&s_meta, 0, sizeof s_meta);
-    memset(&s_run, 0, sizeof s_run);
-    flags = save_unpack(s_save_buf, &s_meta, &s_run, &s_world);
-    g_bb_save_econ_match = (econ_checksum(&s_run) == g_bb_econ_checksum) ? 1u : 0u;
-    g_bb_save_meta_match = (meta_checksum(&s_meta) == meta_cs) ? 1u : 0u;
+    memset(&meta, 0, sizeof meta);
+    memset(&run, 0, sizeof run);
+    flags = save_unpack(s_save_buf, &meta, &run, &w);
+    g_bb_save_econ_match = (econ_checksum(&run) == g_bb_econ_checksum) ? 1u : 0u;
+    g_bb_save_meta_match = (meta_checksum(&meta) == meta_cs) ? 1u : 0u;
     (void)flags; /* a between-runs save would set SAVE_BETWEEN_RUNS; this is not one */
 
-    save_pack(s_save_buf, 1u, &s_meta, &s_run, &s_world, 0u);
+    save_pack(s_save_buf, 1u, &meta, &run, &w, 0u);
     hash2 = buf_hash(s_save_buf, SAVE_SLOT_SIZE);
     seq = 0u;
     g_bb_save_unpack_ok = (hash1 == hash2 && save_valid(s_save_buf, &seq) && seq == 1u) ? 1u : 0u;
@@ -199,23 +225,25 @@ static void simulate(void)
     s_acc = (uint8_t)(s_acc + SIM_HZ);
     while (s_acc >= 60u) {
         s_acc = (uint8_t)(s_acc - 60u);
-        world_step(&s_world);
+        world_step(&w);
         s_sim_ticks++;
         /* Every 10 ticks (5x a second). A counter, not % 10 on a
          * uint32_t: that would pull __modulong from _HOME (sdcc32.s). */
         s_collect_phase = (uint8_t)(s_collect_phase + 1u);
         if (s_collect_phase >= 10u) {
             s_collect_phase = 0u;
-            econ_collect(&s_run, &s_world);
-            meta_bank(&s_meta, &s_run);
+            econ_collect(&run, &w);
+            meta_bank(&meta, &run);
         }
     }
-    if (s_world.field.alive == 0u)
-        econ_next_stage(&s_run, &s_world);
+    if (w.field.alive == 0u)
+        econ_next_stage(&run, &w);
 }
 
 void main(void)
 {
+    uint16_t prev_keys = 0u;
+
     /* RAM is power-on garbage: zero _DATA (every global and core
      * static) before anything reads/write it, then run the checks. */
     bb_zero_data();
@@ -240,34 +268,93 @@ void main(void)
     g_bb_alive = 0u;
     g_bb_nballs = 0u;
     g_bb_ticks = 0u;
+    g_bb_owned_total = 0u;
+    g_bb_panel_type = 0u;
+    g_bb_panel_act = 0u;
+    g_bb_menu_open = 0u;
+    g_bb_menu_page = 0u;
+    g_bb_menu_between = 0u;
+    /* Option defaults (their C initialisers were wiped by bb_zero_data,
+       as on SMS the crt0 copy would have restored them). */
+    sound_enabled = true;
+    sound_volume = SOUND_HIGH;
+    flash_on = true;
+    flash_active = false;
     s_acc = 0u;
     s_sim_ticks = 0u;
     s_collect_phase = 0u;
-    memset(&s_world, 0, sizeof s_world);
-    memset(&s_meta, 0, sizeof s_meta);
-    memset(&s_run, 0, sizeof s_run);
+    memset(&w, 0, sizeof w);
+    memset(&meta, 0, sizeof meta);
+    memset(&run, 0, sizeof run);
     memset(s_save_buf, 0, sizeof s_save_buf);
 
     /* Video up first (black screen, sprites hidden) while the checks run
-     * their ~26 frames of compute, then a new game (seed 1, as on SMS
-     * for a new save). */
+       their ~26 frames of compute, then a new game (seed 1, as on SMS
+       for a new save) and the menu on HELP, as on SMS. */
     gfx_init();
     boot_checks();
 
-    world_init(&s_world, 1u);
-    meta_init(&s_meta);
-    meta_start_run(&s_meta, &s_run, &s_world);
-    gfx_request_redraw(&s_world);
+    world_init(&w, 1u);
+    meta_init(&meta);
+    meta_start_run(&meta, &run, &w);
+    gfx_request_redraw(&w);
+    panel_init();
+    menu_open_help();
 
     for (;;) {
-        spark_wait_vblank();
-        gfx_draw_dirty(&s_world);
-        gfx_draw_balls(&s_world);
-        simulate();
+        uint16_t keys, pressed, held;
 
-        g_bb_stage = s_run.stage;
-        g_bb_alive = s_world.field.alive;
-        g_bb_nballs = s_world.nballs;
+        spark_wait_vblank();
+        if (flash_active) flash_frame();
+        /* VBlank part, port-write work first: the panel's text writes are
+           lost if VBlank ends early, while the DMA work after them (menu
+           rows, field rows, sprites) just completes at the next VBlank.
+           The menu window covers columns 0-22 only, so the panel shows
+           beside it; the field and balls draw only when it is closed. */
+        panel_draw();
+        menu_draw();
+        if (!menu_is_open()) {
+            gfx_draw_dirty(&w);
+            gfx_draw_balls(&w);
+        }
+
+        /* Input edges against our own last read (as on SMS: the latched
+           read, not a VBlank-to-VBlank pressed latch). */
+        keys = spark_input_read(0u);
+        pressed = (uint16_t)(keys & (uint16_t)~prev_keys);
+        held = (uint16_t)(keys & prev_keys);
+        prev_keys = keys;
+
+        if (pressed & BTN_START) {
+            if (menu_is_open()) menu_close();
+            else menu_open();
+        } else if (menu_is_open()) {
+            menu_input(pressed);
+        } else {
+            panel_input(pressed, held);
+        }
+        if (menu_is_open()) {
+            menu_cpu();
+            panel_update(false); /* the HUD keeps live beside the menu */
+        } else {
+            panel_frame();
+            panel_update(false);
+        }
+        if (!menu_between_runs())
+            simulate();
+
+        g_bb_stage = run.stage;
+        g_bb_alive = w.field.alive;
+        g_bb_nballs = w.nballs;
         g_bb_ticks = s_sim_ticks;
+        g_bb_owned_total = game_owned_total();
+        /* Whole cash units (the economy keeps 16 fraction bits); bn_to_u32
+           saturates, so the >> 16 already fits 16 bits. */
+        g_bb_cash_hi = (uint16_t)(bn_to_u32(&run.cash) >> 16);
+        g_bb_panel_type = panel_sel_type();
+        g_bb_panel_act = panel_sel_act();
+        g_bb_menu_open = menu_is_open() ? 1u : 0u;
+        g_bb_menu_page = menu_page();
+        g_bb_menu_between = menu_between_runs() ? 1u : 0u;
     }
 }

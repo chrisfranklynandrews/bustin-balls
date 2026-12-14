@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The emulator core from the sibling franklyn-spark checkout. -->
+    <ProjectReference Include="../../../../../franklyn-spark/spark-emulator/Spark.Core/Spark.Core.csproj" />
+  </ItemGroup>
+</Project>
