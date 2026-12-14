@@ -82,6 +82,7 @@ static uint8_t  s_clear_rows;
 static uint16_t shown_stage;
 static uint32_t rows_dirty;
 static uint8_t  slot_stale, slot_ok;
+static uint8_t  save_notice_shown;
 static BigNum   slot_val[SLOTS];
 static char     slot_str[SLOTS][BN_HUD_LEN];
 
@@ -319,6 +320,14 @@ static void row_diamonds(uint8_t y)
     }
 }
 
+/* 0 none, 1 a failed write is dirty, 2 the boot save is unreadable. */
+static uint8_t save_notice(void)
+{
+    if (savegame_unreadable()) return 2u;
+    if (savegame_write_dirty()) return 1u;
+    return 0u;
+}
+
 static void row_options(uint8_t y)
 {
     switch (y) {
@@ -343,9 +352,13 @@ static void row_options(uint8_t y)
         break;
     case ROW_OPT_INFO:
         if (confirm) rb_text(1, "PRESS A AGAIN TO ERASE", TEXT_NORMAL);
+        else if (savegame_unreadable()) rb_text(1, "SAVE UNREADABLE", TEXT_DIM);
+        else if (savegame_write_dirty()) rb_text(1, "SAVE ERROR", TEXT_DIM);
         break;
     case ROW_OPT_INFO + 1u:
         if (confirm) rb_text(1, "ALL PROGRESS", TEXT_NORMAL);
+        else if (savegame_unreadable()) rb_text(1, "OLD SAVE KEPT", TEXT_DIM);
+        else if (savegame_write_dirty()) rb_text(1, "RETRYING", TEXT_DIM);
         break;
     default:
         break;
@@ -439,7 +452,10 @@ static void draw_menu_row(uint8_t y)
     if (y == 0u) {
         row_title();
     } else if (y == ROW_HINT) {
-        if (between) rb_text(0, "CLOSE MENU TO START RUN", TEXT_NORMAL);
+        uint8_t notice = save_notice();
+        if (notice == 2u) rb_text(0, "SAVE UNREADABLE", TEXT_DIM);
+        else if (notice == 1u) rb_text(0, "SAVE ERROR - RETRYING", TEXT_DIM);
+        else if (between) rb_text(0, "CLOSE MENU TO START RUN", TEXT_NORMAL);
         else if (page == PG_GLOSSARY || page == PG_HELP) rb_text(0, "  B:CLOSE  <>:PAGE", TEXT_DIM);
         else rb_text(0, page >= PG_OPTIONS ? "A:OK   B:CLOSE  <>:PAGE" : "A:BUY  B:CLOSE  <>:PAGE", TEXT_DIM);
     } else if (y == ROW_BALANCE) {
@@ -484,6 +500,7 @@ static void enter_page(uint8_t p)
     slot_stale = 0xFFu;
     slot_ok = 0u; /* the last page's formatted values are not this page's */
     shown_stage = run.stage;
+    save_notice_shown = save_notice();
 }
 
 static void open_page(uint8_t p)
@@ -526,6 +543,12 @@ void menu_close(void) __banked
 void menu_open_help(void) __banked
 {
     open_page(PG_HELP);
+}
+
+void menu_open_between(void) __banked
+{
+    open_page(PG_HELP);                 /* like every boot; UPGRADES is a page away */
+    between = true;
 }
 
 /* Something was bought: prices, balance and affordability change. */
@@ -638,6 +661,13 @@ void menu_input(uint16_t pressed) __banked
 
 void menu_cpu(void) __banked
 {
+    uint8_t notice = save_notice();
+
+    if (notice != save_notice_shown) {
+        save_notice_shown = notice;
+        rows_dirty |= (uint32_t)1u << ROW_HINT;
+        if (page == PG_OPTIONS) rows_dirty |= (uint32_t)3u << ROW_OPT_INFO;
+    }
     if (++refresh >= REFRESH_FRAMES) {
         refresh = 0;
         refresh_live();

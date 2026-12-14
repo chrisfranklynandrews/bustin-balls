@@ -6,12 +6,13 @@
 #include <spark/text.h>
 
 #include "text.h"
+#include "gfx.h"
 
 #define TEXT_MAX 24u
 
 uint8_t text_style_attr(uint8_t style)
 {
-    return (style == TEXT_DIM) ? spark_tile_attributes(2u, 0u) : (uint8_t)SPARK_TEXT_ATTRIBUTES;
+    return (style == TEXT_DIM) ? spark_tile_attributes(GFX_PAL_BANK_DIM, 0u) : (uint8_t)SPARK_TEXT_ATTRIBUTES;
 }
 
 void text_at(uint8_t x, uint8_t y, const char *s, uint8_t style)
@@ -22,13 +23,20 @@ void text_at(uint8_t x, uint8_t y, const char *s, uint8_t style)
 void text_right(uint8_t x, uint8_t y, uint8_t width, const char *s, uint8_t style)
 {
     char buf[TEXT_MAX + 1u];
-    uint8_t n = 0, i, pad;
+    uint8_t len = 0, copy, i, pad, start = 0u;
 
     if (width > TEXT_MAX) width = TEXT_MAX;
-    while (s[n] && n < width) n++;
-    pad = (uint8_t)(width - n);
+    while (s[len]) len++;
+    if (len > width) {
+        start = (uint8_t)(len - width);
+        copy = width;
+        pad = 0u;
+    } else {
+        copy = len;
+        pad = (uint8_t)(width - len);
+    }
     for (i = 0u; i < pad; i++) buf[i] = ' ';
-    for (; i < width; i++) buf[i] = s[i - pad];
+    for (i = 0u; i < copy; i++) buf[pad + i] = s[start + i];
     buf[width] = '\0';
     text_at(x, y, buf, style);
 }

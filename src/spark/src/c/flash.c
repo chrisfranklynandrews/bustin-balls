@@ -8,7 +8,7 @@
 #include "flash.h"
 #include "gfx.h"
 
-bool flash_on = true;
+bool flash_on;
 bool flash_active;
 
 static uint16_t flash_buf[16];
@@ -54,10 +54,21 @@ void flash_frame(void)
     uint8_t k;
     uint8_t bank;
 
+    if (!flash_on) {
+        /* Turned off mid-flash: restore the base palettes at once. */
+        for (bank = 0u; bank < 3u; bank++)
+            spark_palette_load((uint8_t)(bank * 16u), gfx_palette(bank), 16u);
+        flash_seq = NULL;
+        flash_active = false;
+        return;
+    }
     if (!flash_seq) { flash_active = false; return; }
     k = *flash_seq++;
     if (k == 0xFFu) k = 0; /* done: back to the base */
-    for (bank = 0u; bank < 4u; bank++) {
+    /* Banks 0-2 are the game/text palettes. Bank 3 is only the opaque
+       menu-background black, an implementation detail of the Spark port;
+       brightening it would flash the menu window itself. */
+    for (bank = 0u; bank < 3u; bank++) {
         bright(gfx_palette(bank), k);
         spark_palette_load((uint8_t)(bank * 16u), flash_buf, 16u);
     }

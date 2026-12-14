@@ -58,10 +58,12 @@ static uint8_t pending;             /* purchases left in a bulk buy, one per fra
 static uint8_t repeat;              /* Button A hold counter */
 static bool    fresh;               /* the pending buy started with a press, not a repeat */
 static bool    sounded;             /* this press's buy sound has played (once per bulk buy) */
-static bool    shop_dirty = true;
+static bool    shop_dirty;
 static uint8_t price_state;
 static bool    price_afford;        /* as last drawn */
 static char    price_str[BN_HUD_LEN + 1u];   /* room for a leading "+" */
+
+static const BigNum *shop_price(uint8_t *state);
 
 /* HUD value caches: formatting happens in panel_update (CPU part), the
    strings are printed by panel_draw (VBlank part) when their row is queued. */
@@ -100,6 +102,22 @@ void panel_update(bool force) __banked
        formatting is the expensive part, and VBlank prints are budgeted). */
     uint8_t t;
     uint16_t total = game_owned_total();
+
+    if (shop_dirty) {
+        /* Selection/purchase-driven price and refund formatting is CPU
+           work, never VBlank work: a late-game cache miss is expensive. */
+        const BigNum *p = shop_price(&price_state);
+        price_afford = false;
+        if (price_state == PS_PRICE) price_afford = bn_cmp(&run.cash, p) >= 0;
+        if (price_state == PS_REFUND) {
+            price_str[0] = '+';
+            econ_format_hud(&price_str[1], p);
+        } else if (p) {
+            econ_format_hud(price_str, p);
+        } else {
+            price_str[0] = '\0';
+        }
+    }
 
     if (force || bn_cmp(&shown_cash, &run.cash) != 0) {
         shown_cash = run.cash;
@@ -150,7 +168,7 @@ void panel_update(bool force) __banked
     }
 
     /* the selected price may have become (un)affordable */
-    if (price_state == PS_PRICE && !shop_dirty) {
+    if (price_state == PS_PRICE) {
         const BigNum *p = (sel_act == ACT_BALL) ? &run.ball_price[sel_type]
                         : &run.upg_price[sel_type][ACT_KIND(sel_act)];
         bool afford = bn_cmp(&run.cash, p) >= 0;
@@ -216,7 +234,6 @@ static void draw_shop(void)
 {
     static const char *const status[5] = { "", "LOCKED", "FULL", "MAX", "NONE" };
     char buf[PW + 1u];
-    const BigNum *p;
     uint8_t t, i;
 
     for (t = 0u; t < BALL_TYPES; t++) {
@@ -238,15 +255,11 @@ static void draw_shop(void)
     buf[PW] = '\0';
     text_at(PX, (uint8_t)(PY + ROW_ACTION), buf, TEXT_NORMAL);
 
-    p = shop_price(&price_state);
-    if (price_state == PS_PRICE) price_afford = bn_cmp(&run.cash, p) >= 0;
+    /* price_str/state/afford were formatted in panel_update (CPU work). */
     if (price_state == PS_REFUND) {
         /* "+" in front so a refund can't be mistaken for a price */
-        price_str[0] = '+';
-        econ_format_hud(&price_str[1], p);
         text_right(PX, (uint8_t)(PY + ROW_PRICE), PW, price_str, TEXT_NORMAL);
-    } else if (p) {
-        econ_format_hud(price_str, p);
+    } else if (price_state == PS_PRICE) {
         text_right(PX, (uint8_t)(PY + ROW_PRICE), PW, price_str, price_afford ? TEXT_NORMAL : TEXT_DIM);
     } else {
         text_right(PX, (uint8_t)(PY + ROW_PRICE), PW, status[price_state], TEXT_DIM);

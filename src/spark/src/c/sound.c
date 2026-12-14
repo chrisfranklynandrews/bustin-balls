@@ -1,8 +1,8 @@
 /* sound.c - stub player (step 5 replaces this with spark/music.h). */
 #include "sound.h"
 
-bool sound_enabled = true;
-uint8_t sound_volume = SOUND_HIGH;
+bool sound_enabled;
+uint8_t sound_volume;
 
 void sound_play(uint8_t sfx)
 {

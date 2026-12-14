@@ -18,7 +18,8 @@ uint8_t text_style_attr(uint8_t style);
 /* Prints s at (x, y) on the foreground layer. */
 void    text_at(uint8_t x, uint8_t y, const char *s, uint8_t style);
 /* Prints s right-aligned in the `width` columns starting at x (padded with
-   spaces on the left, cut to width). width <= 24. */
+   spaces on the left; an over-long string keeps its tail, so fixed-width
+   numbers keep their least-significant digits). width <= 24. */
 void    text_right(uint8_t x, uint8_t y, uint8_t width, const char *s, uint8_t style);
 /* Decimal digits of v into buf (NUL-terminated, buf >= 6 chars); returns
    the number of digits. */
