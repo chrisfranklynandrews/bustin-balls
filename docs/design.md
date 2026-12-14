@@ -433,7 +433,7 @@ bool game_upgrade(GameState *g, BallTypeId t, UpgradeKind k);
 void game_prestige(GameState *g);
 ```
 
-### Spark port — in progress (steps 1–4 built; sound next)
+### Spark port — in progress (steps 1–5 built; title and polish next)
 
 A Spark front-end lives in `src/spark/` beside `src/sms/`, built with the Spark SDK's `spark-sdcc.mk` from the sibling franklyn-spark checkout (`src/spark/Makefile`, `src/spark/README.md`). Same SDCC 4.6.0 and calling convention; `src/core` carries over unchanged except banking: banked modules carry guarded `#pragma codeseg BANKk` lines active only under `-DBB_SPARK_BANKED` (SMS banks 1/2/3 are Spark banks 0/1/2; the last bank is the fixed bank on Spark, bank 0 on SMS — see `src/core/bb_types.h`). SDCC's 32-bit helpers land in `_HOME`, which Spark's crt0 does not copy to RAM, so `src/spark/src/asm/sdcc32.s` provides `__mullong`/`__divulong` in the fixed bank.
 
@@ -447,7 +447,9 @@ Step 3 (built and verified): the side panel (run shop with hold-to-repeat buying
 
 Step 4 (built and verified): saves on Spark's save service (`src/spark/src/c/savegame.c`). One 773-byte payload holds one 768-byte core slot plus the 5-byte options block; boot queries and reads only that exact length, restores a valid run or reopens the prestige shop for a between-runs save, and treats missing/corrupt data as a new game. Menu writes, permanent-purchase writes, post-prestige writes and OPTIONS persistence were already wired into the menu; the timed autosave policy from SMS is now in the main loop (first stage clear after 30 s, or the 2-minute fallback on a spare frame). The service replaces the whole payload and has no erase command, so the module keeps a shadow payload: options writes do not accidentally save the live run, and RESET GAME writes an invalid slot plus the preserved options before writing the new game. Boot storage failures are distinct from absent/corrupt data: after a retry they make the save unreadable for the session and block writes rather than risking the old payload. A failed write leaves the old stored payload intact, so the shadow stays dirty and retries about once a second on spare frames, with the state shown in the menu status row and on OPTIONS. The boot self-check reuses the shadow payload as scratch instead of a second resident 768-byte buffer. Verified headless through a file-backed save root: autosave, restart/reset persistence, the between-runs prestige round trip and injected read/write failures are covered, with zero dropped VRAM writes.
 
-Next: step 5, sound via `spark/music.h`, then title and the real-ball pool measurement. `src/spark/HANDOVER.md` has the full handover.
+Step 5 (built and verified): sound effects via `spark/music.h` (`src/spark/src/c/sound.c`) — the ten SMS effects written as byte streams on the same channel layout and priorities. SMS volume decay becomes instrument fade (one extra level because the player fades on the note's first frame); PSG periods become equal-tempered notes (`spark_note`); the hit/buy/sell period slides become frequency-value slides; the brick-break burst uses Spark noise preset 5 (6 kHz steps). OPTIONS sound on/off and LOW/MED/HIGH map to the Flair master volume (0/4/8/15) and are synced every frame, so menu changes take effect immediately and disabling stops playing effects. `sound_init()` resets the SDK player before the options load (crt0 does not clear RAM) and `sound_update()` runs once a frame. libspark's music player adds ~3 KB to the fixed bank, which no longer fit: the step-1 boot checks and the sound module moved to Spark bank 2 and the prestige flash to bank 0 (`bootchecks.c`, `#pragma codeseg`), leaving fixed `_CODE` at 16,271 of 16,384 bytes. Verified by `make -j8 test`, `make -j8 sms`, `make spark` and the headless check (zero dropped VRAM writes).
+
+Next: step 6, title and polish, then the real-ball pool measurement. `src/spark/HANDOVER.md` has the full handover.
 
 ---
 

@@ -23,9 +23,9 @@
 #define GFX_FIELD_X 4u
 #define GFX_FIELD_Y 3u
 
-/* Tile layout and the pure per-cell lookups (shared with the host tests). */
-#include "gfx_tiles.h"
-
+/* Tile layout; the pure per-cell lookups (gfx_tiles.h) are used only by
+ * gfx.c in the firmware (the host test includes it directly), so other
+ * callers do not carry a dead copy of them. */
 #define TILE_BLANK        0u
 
 /* Palettes (banks) and the tile byte counts must match tile_data_packed.c.
@@ -70,6 +70,11 @@ void gfx_draw_balls(const World *w);
 
 /* Ask for a full field redraw sweep (the next gfx_draw_dirty starts it). */
 void gfx_request_redraw(World *w);
+
+/* True and cleared when a live brick was painted (hit flash) since the
+ * last call. Paint happens in VBlank, where the banked sound call must not
+ * run: main posts SFX_HIT from the CPU section, once a frame. */
+bool gfx_take_hit(void);
 /* True while a sweep is drawing rows (panel text shares the budget). */
 bool gfx_sweep_active(void);
 

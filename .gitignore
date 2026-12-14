@@ -1,6 +1,9 @@
 # build output
 /build/
 
+# dotnet first-run/workload sentinels
+/.dotnet-cli/
+
 # machine-specific make settings
 /local.mk
 

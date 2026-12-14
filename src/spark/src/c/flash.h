@@ -11,9 +11,9 @@
 extern bool flash_on;    /* option: screen flashes */
 extern bool flash_active; /* a flash is running: call flash_frame in VBlank */
 
-/* The fade to white and back, unless the option is off. */
-void flash_start(void);
+/* The fade to white and back, unless the option is off (Spark bank 0). */
+void flash_start(void) __banked;
 /* Once per frame while flash_active, right after VBlank. */
-void flash_frame(void);
+void flash_frame(void) __banked;
 
 #endif

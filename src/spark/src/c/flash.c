@@ -8,6 +8,11 @@
 #include "flash.h"
 #include "gfx.h"
 
+/* Spark bank 0: the flash runs only during prestige (and only while
+ * flash_active), so the per-frame main loop calls it banked. */
+#pragma codeseg BANK0
+#pragma constseg BANK0
+
 bool flash_on;
 bool flash_active;
 
@@ -42,14 +47,14 @@ static void bright(const uint16_t *src, uint8_t k)
     }
 }
 
-void flash_start(void)
+void flash_start(void) __banked
 {
     if (!flash_on) return;
     flash_seq = seq_prestige;
     flash_active = true;
 }
 
-void flash_frame(void)
+void flash_frame(void) __banked
 {
     uint8_t k;
     uint8_t bank;

@@ -48,21 +48,23 @@ any failure, so a runner gating on it cannot mistake a failed golden
 for success). The checks take about 26 frames of compute before the
 game starts (the display shows the black gradient meanwhile).
 
-Banks: bank 0 = bignum/economy/levels/field_build/seek/autoplay,
-bank 1 = prestige/save + panel/menu (front-end), bank 2 =
-world_setup/level data + `tile_data_packed.c` (the brick/ball tile
-bytes), bank 3 (fixed) = world/field/rng/core + this front-end's loop,
-text and flash. Per-frame field code stays fixed-bank, as on SMS.
-`make lint` (tools/check-spark-banks.sh) ties these pragmas
-to the SMS bank lists in the root Makefile.
+Banks: bank 0 = bignum/economy/levels/field_build/seek/autoplay +
+the prestige flash, bank 1 = prestige/save + panel/menu (front-end),
+bank 2 = world_setup/level data + `tile_data_packed.c` (the brick/ball
+tile bytes) + the boot self-checks and the sound effects, bank 3 (fixed)
+= world/field/rng/core + this front-end's loop and text. Per-frame field
+code stays fixed-bank, as on SMS. `make lint`
+(`tools/check-spark-banks.sh`) ties the core modules' pragmas to the SMS
+bank lists in the root Makefile (the front-end's own pragmas are not
+checked by it).
 
 Two constraints to know:
 
 - **Bank 0 headroom.** `autoplay.c` (the debug bot, excluded from SMS
   release builds) is linked here because the SDK template compiles every
   `.c` in `C_SOURCE_DIRS`; it is unused by this front-end. Bank 0 is
-  14,981 of 16,384 bytes (about 1.4 KB free, measured at step 2) — watch
-  it before adding bank-0 code, or teach the template to exclude files.
+  15,456 of 16,384 bytes (about 0.9 KB free, after step 5) — watch it
+  before adding bank-0 code, or teach the template to exclude files.
 - **Forbidden 32-bit operators.** Only `__mullong`/`__divulong` are
   replaced (`src/asm/sdcc32.s`). A `uint32_t %`, or signed 32-bit
   division/modulo, in code linked into this build pulls the matching
@@ -122,10 +124,10 @@ Button 2 (bulk/close), **Start** = Pause (open/close menu). X/Y/L/R/
 Select are unused so far.
 
 At the end of step 3, sound effects and saves were still stubs and there
-was no DEBUG menu page. Saves are now in (next section); sound remains
-stubbed (`src/c/sound.c`, step 5), and there is still no DEBUG page.
+was no DEBUG menu page. Saves were added at step 4 and sound at step 5
+(next sections); there is still no DEBUG page.
 
-## Step 4: saves (current state)
+## Step 4: saves
 
 `src/c/savegame.c` uses Spark's save service (`spark/save.h`). The Game
 ID in `packaging/spk-metadata.json` selects the save file; the payload is
@@ -159,5 +161,38 @@ prestige payload entering and surviving the between-runs shop, an
 injected write failure followed by a dirty-shadow retry, and an
 unreadable boot save not being overwritten. All of this runs with zero
 dropped VRAM writes (`tools/headless-check/`, see `HANDOVER.md`).
+
+## Step 5: sound effects (current state)
+
+`src/c/sound.c` replaces the stub with the ten SMS effects written as
+`spark/music.h` byte streams. Channels match SMS: 0 = brick hit, 1 =
+cash/diamond, 2 = buy/sell/deny/move/stage/prestige, 3 = brick-break
+noise. Each effect keeps its SMS frame lengths and priorities (a lower
+priority never interrupts a higher one on a busy channel; equal replaces
+it), and `sound_play` ignores out-of-range effect numbers. The shared
+instrument table turns the SMS volume decay into Spark instrument fade
+(16 sixteenths per level, one extra level to allow the player's fade on
+the note's first frame) and square instruments use a full sustain with a
+short release so key-off does not click. SMS PSG periods become
+equal-tempered notes (`spark_note`); the period slides on hit/buy/sell
+become equivalent frequency-value slides. The brick-break burst (white
+noise, rate 1 of 4) uses Spark's closest noise preset, note 5 (6 kHz
+steps). Hits are coalesced in the VBlank draw and posted once a frame
+from the CPU section; break/cash/diamond come from the simulation
+counters, as in `src/sms/main.c`, so no kill is missed.
+
+OPTIONS still owns `sound_enabled` and `sound_volume`: disabling stops
+the player and takes the master volume to 0; LOW/MED/HIGH map to linear
+master volumes 4/8/15 (the SMS 6/3/0 dB attenuation steps). The settings
+are re-read every frame, so toggling them in the menu takes effect
+immediately. `sound_init()` runs after the tile/palette setup and before
+the options load (crt0 does not clear RAM, so the player state is reset
+explicitly); `sound_update()` runs once a frame, after `sound_play`.
+
+The sound streams and the boot self-checks are in Spark bank 2 and the
+prestige flash is in bank 0: libspark's music player is ~3 KB in the
+fixed bank, which otherwise would not fit. The headless check still
+passes (boot goldens, all scripted menu/save cases, zero dropped VRAM
+writes); sound writes no VRAM.
 
 Where things stand and what to do next: [`HANDOVER.md`](HANDOVER.md).
