@@ -7,6 +7,11 @@
  * restarts the cartridge against the same file-backed save root and fails
  * unless the run and options come back.
  *
+ * It also covers the timed autosave, a crafted stage-25 save taken through
+ * the real prestige/menu path for a between-runs restore, an injected write
+ * failure and retry, an injected read failure and boot retry, and a
+ * permanently unreadable boot save (which must not be overwritten).
+ *
  * Usage (after `make spark` in src/spark):
  *   dotnet run --project src/spark/tools/headless-check [-- <frames>]
  * Needs dotnet and the franklyn-spark sibling checkout (Spark.Core).
@@ -14,12 +19,34 @@
 using Spark.Core;
 
 const byte Garbage = 0xA5;
-const ushort PayloadSize = 773; /* SAVE_SLOT_SIZE (768) + the 5-byte options block */
+const ushort CoreSaveSlotSize = 768; /* SAVE_SLOT_SIZE in src/core/save.h */
+const ushort OptionsBlockSize = 5;
+const ushort PayloadSize = CoreSaveSlotSize + OptionsBlockSize;
+const byte SaveStatusSuccessBit = 0x01;
+
+/* Save-layout offsets in the 768-byte core slot, from src/core/save.c.
+   The crafted stage-25 save uses them; every crafted write rewrites the
+   Fletcher checksum, so a layout mistake fails loudly rather than passing
+   by accident. */
+const int SaveMetaPpOffset = 10;
+const int SaveMetaStarsOffset = 28;
+const int SaveMetaPrestigesOffset = 33;
+const int SaveMetaStarMult0Offset = 79;
+const int SaveFlagsOffset = 133;
+const int SaveRunStageOffset = 136;
+const int SaveCachePpGainOffset = 212;
+const int SaveChecksumOffset = 766;
+const byte SaveBetweenRunsFlag = 0x01;
 
 var root = FindRepoRoot();
 var spk = Path.Combine(root, "src/spark/dist/bustin-balls-spark.spk");
 var noi = Path.Combine(root, "src/spark/dist/bustin-balls-spark.noi");
-var maxFrames = args.Length > 0 ? int.Parse(args[0]) : 30000;
+var maxFrames = 30000;
+if (args.Length > 0 && (!int.TryParse(args[0], out maxFrames) || maxFrames <= 0))
+{
+    Console.WriteLine($"FAIL: frame count '{args[0]}' is not a positive integer");
+    return 1;
+}
 
 var symbols = new Dictionary<string, ushort>();
 foreach (var line in File.ReadLines(noi))
@@ -33,7 +60,9 @@ foreach (var line in File.ReadLines(noi))
 var saveRoot = Path.Combine(Path.GetTempPath(), "bb-spark-saves-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(saveRoot);
 
-var creation = SparkExternalRunner.Create(File.ReadAllBytes(spk), new SparkHostFileSaveStore(saveRoot));
+RecordingSaveStore NewFileStore() => new(new SparkHostFileSaveStore(saveRoot));
+var store = NewFileStore();
+var creation = SparkExternalRunner.Create(File.ReadAllBytes(spk), store);
 if (!creation.IsSuccess)
 {
     Console.WriteLine("FAIL: the cartridge did not load");
@@ -43,10 +72,20 @@ if (!creation.IsSuccess)
 var runner = creation.Runner!;
 FillLowRamWithGarbage(runner);
 
-byte B(string n) => runner.Bus.Read(symbols[n]);
+ushort Addr(string n)
+{
+    if (!symbols.TryGetValue(n, out var addr))
+    {
+        Console.WriteLine($"FAIL missing .noi symbol: {n}");
+        CleanupSaveRoot();
+        Environment.Exit(1);
+    }
+    return addr;
+}
+byte B(string n) => runner.Bus.Read(Addr(n));
 ushort W(string n)
 {
-    var a = symbols[n];
+    var a = Addr(n);
     return (ushort)(runner.Bus.Read(a) | (runner.Bus.Read((ushort)(a + 1)) << 8));
 }
 
@@ -59,6 +98,7 @@ void Expect(string what, bool ok, string detail)
 
 int frames = 0;
 ulong lastDropped = 0;
+ulong droppedEarlier = 0;
 void Step(int n = 1)
 {
     for (int i = 0; i < n; i++)
@@ -85,11 +125,23 @@ void Press(SparkControllerButtons btn)
     runner.SetPendingControllerButtons(0, SparkControllerButtons.None);
     Step(2);
 }
+void SwitchRunner(SparkExternalRunner next)
+{
+    droppedEarlier += runner.Bus.DroppedVramDataWriteOutsideVBlankCount;
+    runner = next;
+    FillLowRamWithGarbage(runner);
+    lastDropped = 0;
+}
 
 bool SaveWriteOk()
 {
     return B("_g_bb_saveio_write_failures") == 0 &&
-           (B("_g_bb_saveio_write_status") & 0x01) != 0 &&
+           (B("_g_bb_saveio_write_status") & SaveStatusSuccessBit) != 0 &&
+           W("_g_bb_saveio_payload_length") == PayloadSize;
+}
+bool LatestWriteOk()
+{
+    return (B("_g_bb_saveio_write_status") & SaveStatusSuccessBit) != 0 &&
            W("_g_bb_saveio_payload_length") == PayloadSize;
 }
 
@@ -113,8 +165,11 @@ Expect("B closes the menu", B("_g_bb_menu_open") == 0, $"open={B("_g_bb_menu_ope
 Expect("first menu close writes a save", B("_g_bb_saveio_write_count") >= 1 && SaveWriteOk(),
     $"writes={B("_g_bb_saveio_write_count")} status=0x{B("_g_bb_saveio_write_status"):X2} len={W("_g_bb_saveio_payload_length")}");
 
+var writesAfterBootMenuClose = B("_g_bb_saveio_write_count");
 Until(() => W("_g_bb_stage") >= 2);
 Expect("stage 1 clears", W("_g_bb_stage") >= 2, $"stage={W("_g_bb_stage")} at frame {frames}");
+Expect("timed autosave writes at stage clear", B("_g_bb_saveio_write_count") == writesAfterBootMenuClose + 1,
+    $"writes {writesAfterBootMenuClose} -> {B("_g_bb_saveio_write_count")}");
 Expect("one free ball", W("_g_bb_owned_total") == 1, $"owned={W("_g_bb_owned_total")}");
 
 var ownedBefore = W("_g_bb_owned_total");
@@ -149,31 +204,45 @@ Expect("A with no PP is denied, menu stays", B("_g_bb_menu_open") == 1 && B("_g_
 Press(SparkControllerButtons.Right);
 Press(SparkControllerButtons.Right);
 Expect("RIGHT x2 reaches OPTIONS", B("_g_bb_menu_page") == 3, $"page={B("_g_bb_menu_page")} (want 3)");
+var writesBeforeOptions = B("_g_bb_saveio_write_count");
+Press(SparkControllerButtons.Down);
+Press(SparkControllerButtons.A);
+Press(SparkControllerButtons.Down);
+Press(SparkControllerButtons.A);
+Press(SparkControllerButtons.Up);
+Press(SparkControllerButtons.Up);
 Press(SparkControllerButtons.A);
 Step(10);
-Expect("A turns sound off", B("_sound_enabled") == 0, $"sound_enabled={B("_sound_enabled")}");
-Expect("options write succeeds", SaveWriteOk(),
-    $"writes={B("_g_bb_saveio_write_count")} status=0x{B("_g_bb_saveio_write_status"):X2} len={W("_g_bb_saveio_payload_length")}");
+Expect("volume, flashes and sound change", B("_sound_volume") == 0 && B("_flash_on") == 0 && B("_sound_enabled") == 0,
+    $"sound_enabled={B("_sound_enabled")} volume={B("_sound_volume")} flashes={B("_flash_on")}");
+Expect("all options writes succeed", B("_g_bb_saveio_write_count") == writesBeforeOptions + 3 && SaveWriteOk(),
+    $"writes {writesBeforeOptions} -> {B("_g_bb_saveio_write_count")} status=0x{B("_g_bb_saveio_write_status"):X2} len={W("_g_bb_saveio_payload_length")}");
+
+var writesBeforeFailedClose = B("_g_bb_saveio_write_count");
+runner.Bus.ArmSaveFailure(read: false);
 Press(SparkControllerButtons.B);
-Expect("B closes again", B("_g_bb_menu_open") == 0, $"open={B("_g_bb_menu_open")}");
-Expect("game and options saved before restart", B("_g_bb_saveio_write_count") >= 3 && SaveWriteOk(),
-    $"writes={B("_g_bb_saveio_write_count")} status=0x{B("_g_bb_saveio_write_status"):X2} len={W("_g_bb_saveio_payload_length")}");
+Expect("injected close write fails without being lost", B("_g_bb_menu_open") == 0 &&
+    B("_g_bb_saveio_write_failures") == 1 && B("_g_bb_saveio_write_dirty") == 1 &&
+    B("_g_bb_saveio_write_count") == writesBeforeFailedClose,
+    $"writes={B("_g_bb_saveio_write_count")} failures={B("_g_bb_saveio_write_failures")} dirty={B("_g_bb_saveio_write_dirty")}");
+Step(80);
+Expect("failed write retries on a spare frame", B("_g_bb_saveio_write_dirty") == 0 &&
+    B("_g_bb_saveio_write_count") == writesBeforeFailedClose + 1 && LatestWriteOk(),
+    $"writes={B("_g_bb_saveio_write_count")} failures={B("_g_bb_saveio_write_failures")} dirty={B("_g_bb_saveio_write_dirty")}");
 
 var firstBootWriteCount = B("_g_bb_saveio_write_count");
-var firstBootDropped = runner.Bus.DroppedVramDataWriteOutsideVBlankCount;
 
 /* Restart against the same save root: a fresh runner, a fresh host store
    object and hostile RAM again, so only the file can carry the state. */
-var restart = SparkExternalRunner.Create(File.ReadAllBytes(spk), new SparkHostFileSaveStore(saveRoot));
+var store2 = NewFileStore();
+var restart = SparkExternalRunner.Create(File.ReadAllBytes(spk), store2);
 if (!restart.IsSuccess)
 {
     Expect("restart cartridge load", false, "the cartridge did not load");
     CleanupSaveRoot();
     return 1;
 }
-runner = restart.Runner!;
-FillLowRamWithGarbage(runner);
-lastDropped = 0;
+SwitchRunner(restart.Runner!);
 
 Until(() => B("_g_bb_done") == 1);
 Expect("restart boot checks done", B("_g_bb_done") == 1, $"g_bb_done={B("_g_bb_done")} at frame {frames}");
@@ -181,15 +250,16 @@ Until(() => B("_g_bb_menu_open") == 1);
 Expect("restart opens the menu", B("_g_bb_menu_open") == 1, $"open={B("_g_bb_menu_open")} page={B("_g_bb_menu_page")}");
 Expect("saved run survives restart", W("_g_bb_stage") >= 2 && W("_g_bb_owned_total") == 1,
     $"stage={W("_g_bb_stage")} owned={W("_g_bb_owned_total")} (want stage >=2, owned 1)");
-Expect("options survive restart", B("_sound_enabled") == 0,
+Expect("options survive restart", B("_sound_enabled") == 0 && B("_sound_volume") == 0 && B("_flash_on") == 0,
     $"sound_enabled={B("_sound_enabled")} volume={B("_sound_volume")} flashes={B("_flash_on")}");
-Expect("restart save read succeeded", (B("_g_bb_saveio_read_status") & 0x01) != 0 &&
-    W("_g_bb_saveio_payload_length") == PayloadSize,
+Expect("restart save read succeeded", (B("_g_bb_saveio_read_status") & SaveStatusSuccessBit) != 0 &&
+    W("_g_bb_saveio_payload_length") == PayloadSize && B("_g_bb_saveio_unreadable") == 0,
     $"read=0x{B("_g_bb_saveio_read_status"):X2} query=0x{B("_g_bb_saveio_query_status"):X2} len={W("_g_bb_saveio_payload_length")}");
 
 Press(SparkControllerButtons.B);
-Expect("post-restart close writes again", B("_g_bb_saveio_write_count") >= 1 && SaveWriteOk(),
+Expect("post-restart close writes again", B("_g_bb_saveio_write_count") >= 1 && LatestWriteOk(),
     $"writes={B("_g_bb_saveio_write_count")} status=0x{B("_g_bb_saveio_write_status"):X2} len={W("_g_bb_saveio_payload_length")}");
+var savedRunPayload = store2.LastPayload is null ? Array.Empty<byte>() : store2.LastPayload.ToArray();
 
 /* RESET GAME erases the game part of the payload but not the options:
    after another restart the run is new while sound stays off. */
@@ -206,32 +276,120 @@ Press(SparkControllerButtons.A);
 Step(10);
 Expect("RESET GAME starts a new run", W("_g_bb_stage") == 1 && B("_g_bb_menu_page") == 5,
     $"stage={W("_g_bb_stage")} page={B("_g_bb_menu_page")} (want 1/5)");
-Expect("reset writes a new-game save", B("_g_bb_saveio_write_count") >= 3 && SaveWriteOk(),
+Expect("reset writes a new-game save", B("_g_bb_saveio_write_count") >= 3 && LatestWriteOk(),
     $"writes={B("_g_bb_saveio_write_count")} status=0x{B("_g_bb_saveio_write_status"):X2} len={W("_g_bb_saveio_payload_length")}");
 
-var secondBootDropped = runner.Bus.DroppedVramDataWriteOutsideVBlankCount;
-var resetRestart = SparkExternalRunner.Create(File.ReadAllBytes(spk), new SparkHostFileSaveStore(saveRoot));
+var resetRestartStore = NewFileStore();
+var resetRestart = SparkExternalRunner.Create(File.ReadAllBytes(spk), resetRestartStore);
 if (!resetRestart.IsSuccess)
 {
     Expect("post-reset cartridge load", false, "the cartridge did not load");
     CleanupSaveRoot();
     return 1;
 }
-runner = resetRestart.Runner!;
-FillLowRamWithGarbage(runner);
-lastDropped = 0;
+SwitchRunner(resetRestart.Runner!);
 
 Until(() => B("_g_bb_menu_open") == 1);
 Expect("post-reset boot opens the menu", B("_g_bb_menu_open") == 1, $"open={B("_g_bb_menu_open")} page={B("_g_bb_menu_page")}");
 Expect("reset game stays reset", W("_g_bb_stage") == 1 && W("_g_bb_owned_total") == 1,
     $"stage={W("_g_bb_stage")} owned={W("_g_bb_owned_total")} (want 1/1)");
-Expect("reset keeps options", B("_sound_enabled") == 0,
+Expect("reset keeps options", B("_sound_enabled") == 0 && B("_sound_volume") == 0 && B("_flash_on") == 0,
     $"sound_enabled={B("_sound_enabled")} volume={B("_sound_volume")} flashes={B("_flash_on")}");
 
-var totalDropped = firstBootDropped + secondBootDropped + runner.Bus.DroppedVramDataWriteOutsideVBlankCount;
+/* Between-runs restore: use the real stage-2 save as a valid template,
+   craft only the fields needed to make it a stage-25 run with two PP and
+   two Basic stars, then go through the real PRESTIGE menu path. The boot
+   read also has one injected failure, proving the boot read retry. */
+var identity = runner.SaveIdentity;
+var layoutOk = savedRunPayload.Length == PayloadSize &&
+               savedRunPayload[SaveFlagsOffset] == 0 &&
+               Read16(savedRunPayload, SaveRunStageOffset) == 2;
+Expect("captured save has the expected layout", layoutOk,
+    $"len={savedRunPayload.Length} flags={Read8(savedRunPayload, SaveFlagsOffset)} stage={Read16(savedRunPayload, SaveRunStageOffset)}");
+
+if (layoutOk)
+{
+    var crafted = CraftStage25Payload(savedRunPayload);
+    var craftedStore = new SparkInMemorySaveStore(new Dictionary<SparkSaveIdentity, byte[]> { [identity] = crafted });
+    var craftedCreate = SparkExternalRunner.Create(File.ReadAllBytes(spk), craftedStore);
+    if (!craftedCreate.IsSuccess)
+    {
+        Expect("crafted cartridge load", false, "the cartridge did not load");
+    }
+    else
+    {
+        SwitchRunner(craftedCreate.Runner!);
+        runner.Bus.ArmSaveFailure(read: true);
+        Until(() => B("_g_bb_menu_open") == 1);
+        Expect("injected boot read failure is retried", B("_g_bb_saveio_unreadable") == 0 &&
+            (B("_g_bb_saveio_read_status") & SaveStatusSuccessBit) != 0 && W("_g_bb_stage") == 25,
+            $"unreadable={B("_g_bb_saveio_unreadable")} read=0x{B("_g_bb_saveio_read_status"):X2} stage={W("_g_bb_stage")}");
+        Expect("crafted stars and PP load", B("_g_bb_meta_stars") == 2 && W("_g_bb_meta_pp") == 2,
+            $"stars={B("_g_bb_meta_stars")} pp={W("_g_bb_meta_pp")}");
+
+        Press(SparkControllerButtons.Right);
+        Expect("RIGHT reaches PRESTIGE", B("_g_bb_menu_page") == 0, $"page={B("_g_bb_menu_page")} (want 0)");
+        Press(SparkControllerButtons.A);
+        Press(SparkControllerButtons.A);
+        Step(10);
+        Expect("prestige enters the between-runs shop", B("_g_bb_menu_between") == 1 && B("_g_bb_menu_page") == 1,
+            $"between={B("_g_bb_menu_between")} page={B("_g_bb_menu_page")} (want 1/1)");
+        Expect("prestige banks PP and keeps stars", W("_g_bb_meta_pp") == 3 &&
+            W("_g_bb_meta_prestiges") == 1 && B("_g_bb_meta_stars") == 2,
+            $"pp={W("_g_bb_meta_pp")} prestiges={W("_g_bb_meta_prestiges")} stars={B("_g_bb_meta_stars")}");
+        Expect("between-runs write succeeds", LatestWriteOk(),
+            $"writes={B("_g_bb_saveio_write_count")} status=0x{B("_g_bb_saveio_write_status"):X2} len={W("_g_bb_saveio_payload_length")}");
+
+        var betweenPayload = ReadPayload(craftedStore, identity);
+        Expect("stored payload is between runs with progress", betweenPayload.Length == PayloadSize &&
+            Read8(betweenPayload, SaveFlagsOffset) == SaveBetweenRunsFlag &&
+            Read16(betweenPayload, SaveMetaPrestigesOffset) == 1 &&
+            Read8(betweenPayload, SaveMetaStarsOffset) == 2 &&
+            BigNumWhole(betweenPayload, SaveMetaPpOffset) == 3,
+            $"len={betweenPayload.Length} flags={Read8(betweenPayload, SaveFlagsOffset)} prestiges={Read16(betweenPayload, SaveMetaPrestigesOffset)} stars={Read8(betweenPayload, SaveMetaStarsOffset)} pp={BigNumWhole(betweenPayload, SaveMetaPpOffset)}");
+
+        var betweenRestartStore = new SparkInMemorySaveStore(new Dictionary<SparkSaveIdentity, byte[]> { [identity] = betweenPayload });
+        var betweenRestart = SparkExternalRunner.Create(File.ReadAllBytes(spk), betweenRestartStore);
+        if (!betweenRestart.IsSuccess)
+        {
+            Expect("between-runs restart load", false, "the cartridge did not load");
+        }
+        else
+        {
+            SwitchRunner(betweenRestart.Runner!);
+            Until(() => B("_g_bb_menu_open") == 1);
+            Expect("between-runs state survives restart", B("_g_bb_menu_between") == 1 &&
+                W("_g_bb_meta_pp") == 3 && W("_g_bb_meta_prestiges") == 1 && B("_g_bb_meta_stars") == 2,
+                $"between={B("_g_bb_menu_between")} pp={W("_g_bb_meta_pp")} prestiges={W("_g_bb_meta_prestiges")} stars={B("_g_bb_meta_stars")}");
+        }
+    }
+}
+
+/* A permanently unreadable boot save must never be overwritten: closing
+   the menu issues no write command at all while the unreadable flag is set. */
+var unreadableInner = new SparkInMemorySaveStore(new Dictionary<SparkSaveIdentity, byte[]> { [identity] = savedRunPayload });
+var unreadableStore = new FailingReadStore(unreadableInner);
+var unreadableCreate = SparkExternalRunner.Create(File.ReadAllBytes(spk), unreadableStore);
+if (!unreadableCreate.IsSuccess)
+{
+    Expect("unreadable-save cartridge load", false, "the cartridge did not load");
+}
+else
+{
+    SwitchRunner(unreadableCreate.Runner!);
+    Until(() => B("_g_bb_menu_open") == 1);
+    Expect("unreadable boot save is marked", B("_g_bb_saveio_unreadable") == 1,
+        $"unreadable={B("_g_bb_saveio_unreadable")} query=0x{B("_g_bb_saveio_query_status"):X2}");
+    Press(SparkControllerButtons.B);
+    Step(10);
+    Expect("unreadable save is not overwritten", B("_g_bb_saveio_write_count") == 0 && unreadableStore.Writes == 0,
+        $"write_count={B("_g_bb_saveio_write_count")} store_writes={unreadableStore.Writes}");
+}
+
+var totalDropped = droppedEarlier + runner.Bus.DroppedVramDataWriteOutsideVBlankCount;
 Expect("no dropped VRAM writes", totalDropped == 0, $"{totalDropped} dropped");
 Console.WriteLine(failures == 0
-    ? $"RESULT: OK ({frames} frames, {firstBootWriteCount} first-boot save writes, save root restart/reset test complete)"
+    ? $"RESULT: OK ({frames} frames, {firstBootWriteCount} first-boot save writes, save root restart/reset/failure test complete)"
     : $"RESULT: FAILED, {failures} check(s)");
 var result = failures == 0 ? 0 : 1;
 CleanupSaveRoot();
@@ -256,6 +414,76 @@ void CleanupSaveRoot()
     }
 }
 
+static byte Read8(byte[] payload, int offset)
+{
+    return payload.Length > offset ? payload[offset] : (byte)0;
+}
+
+static ushort Read16(byte[] payload, int offset)
+{
+    return (ushort)(Read8(payload, offset) | (Read8(payload, offset + 1) << 8));
+}
+
+static uint Read32(byte[] payload, int offset)
+{
+    return (uint)Read16(payload, offset) | ((uint)Read16(payload, offset + 2) << 16);
+}
+
+static void Write16(byte[] payload, int offset, ushort value)
+{
+    payload[offset] = (byte)value;
+    payload[offset + 1] = (byte)(value >> 8);
+}
+
+static void Write32(byte[] payload, int offset, uint value)
+{
+    Write16(payload, offset, (ushort)value);
+    Write16(payload, offset + 2, (ushort)(value >> 16));
+}
+
+static void WriteBigNumMantissa(byte[] payload, int offset, uint mantissa)
+{
+    Write32(payload, offset, mantissa);
+    Write16(payload, offset + 4, 0);
+}
+
+static uint BigNumWhole(byte[] payload, int offset)
+{
+    return Read32(payload, offset) >> 16;
+}
+
+static void FixSaveChecksum(byte[] payload)
+{
+    byte s1 = 0;
+    byte s2 = 0;
+    for (var i = 0; i < SaveChecksumOffset; i++)
+    {
+        s1 = (byte)(s1 + payload[i]);
+        s2 = (byte)(s2 + s1);
+    }
+    payload[SaveChecksumOffset] = s1;
+    payload[SaveChecksumOffset + 1] = s2;
+}
+
+static byte[] CraftStage25Payload(byte[] source)
+{
+    var payload = source.ToArray();
+    Write16(payload, SaveRunStageOffset, 25);
+    WriteBigNumMantissa(payload, SaveCachePpGainOffset, 1u << 16);       /* 1.0 fixed point */
+    WriteBigNumMantissa(payload, SaveMetaPpOffset, 2u << 16);            /* 2 PP before prestige */
+    payload[SaveMetaStarsOffset] = 2;                                    /* Basic stars */
+    WriteBigNumMantissa(payload, SaveMetaStarMult0Offset, 147456u);      /* 1.5^2 fixed point */
+    FixSaveChecksum(payload);
+    return payload;
+}
+
+static byte[] ReadPayload(ISparkSaveStore store, SparkSaveIdentity identity)
+{
+    return store.Read(identity) is SparkSaveReadPresent present
+        ? present.Payload.ToArray()
+        : Array.Empty<byte>();
+}
+
 static string FindRepoRoot()
 {
     /* The checkout root: the first directory up with a .git entry (the
@@ -266,4 +494,50 @@ static string FindRepoRoot()
            && !File.Exists(Path.Combine(dir.FullName, ".git")))
         dir = dir.Parent;
     return dir?.FullName ?? Directory.GetCurrentDirectory();
+}
+
+sealed class RecordingSaveStore : ISparkSaveStore
+{
+    private readonly ISparkSaveStore _inner;
+
+    public RecordingSaveStore(ISparkSaveStore inner)
+    {
+        _inner = inner;
+    }
+
+    public byte[]? LastPayload { get; private set; }
+    public int Writes { get; private set; }
+
+    public SparkSaveReadResult Read(SparkSaveIdentity identity) => _inner.Read(identity);
+
+    public SparkSaveWriteResult Write(SparkSaveIdentity identity, ReadOnlyMemory<byte> payload)
+    {
+        Writes++;
+        var result = _inner.Write(identity, payload);
+        if (result is SparkSaveWriteSuccess) LastPayload = payload.ToArray();
+        return result;
+    }
+}
+
+sealed class FailingReadStore : ISparkSaveStore
+{
+    private readonly ISparkSaveStore _inner;
+
+    public FailingReadStore(ISparkSaveStore inner)
+    {
+        _inner = inner;
+    }
+
+    public int Writes { get; private set; }
+
+    public SparkSaveReadResult Read(SparkSaveIdentity identity)
+    {
+        return new SparkSaveReadFailure("Injected permanent read failure for the headless check.");
+    }
+
+    public SparkSaveWriteResult Write(SparkSaveIdentity identity, ReadOnlyMemory<byte> payload)
+    {
+        Writes++;
+        return _inner.Write(identity, payload);
+    }
 }

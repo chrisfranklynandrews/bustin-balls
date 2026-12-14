@@ -200,8 +200,8 @@ static void paint_brick(const Brick *b, uint8_t mode)
 /* 6 (SMS uses 8): Spark port writes cost ~145 cycles a byte, so the
    dirty budget must share the VBlank window with the panel draw. */
 #define DIRTY_PER_FRAME 6u
-/* 1 row a frame: a sweep row is ~10k cycles of port writes (145 a byte),
-   and it shares the VBlank window with the panel draw. */
+/* 1 row a frame: sweep rows are composed in RAM and DMA'd, but the copy
+   still shares the VBlank window with the panel, menu and sprite DMA. */
 #define SWEEP_ROWS   1u
 
 static uint8_t s_fx_idx[FX_MAX], s_fx_time[FX_MAX];

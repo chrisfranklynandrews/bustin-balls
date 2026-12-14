@@ -144,12 +144,20 @@ changes. Because the service replaces the whole payload and has no erase
 command, the module keeps a shadow payload: options writes carry the last
 saved game bytes rather than accidentally saving the live run, and RESET
 GAME first writes an invalid game slot plus the preserved options before
-writing the new game.
+writing the new game. Boot query/read failures are retried once and then
+make the save unreadable for the session: writes are blocked rather than
+risking an intact old save. A failed write leaves the previous stored
+payload intact, so the shadow payload stays dirty and is retried about
+once a second on spare frames; the menu status row reports
+`SAVE ERROR - RETRYING` or `SAVE UNREADABLE`, with detail on the
+OPTIONS page.
 
-The headless check now uses a temporary file-backed save root, restarts
-the cartridge against it and verifies that the stage, owned balls and
-sound option survive; it then exercises RESET GAME and restarts again to
-verify the game is reset while the options survive. All of this runs with
-zero dropped VRAM writes (`tools/headless-check/`, see `HANDOVER.md`).
+The headless check uses a temporary file-backed save root and verifies
+the timed autosave, a restart with stage/owned balls and all options
+preserved, RESET GAME as a new game with options kept, a crafted
+prestige payload entering and surviving the between-runs shop, an
+injected write failure followed by a dirty-shadow retry, and an
+unreadable boot save not being overwritten. All of this runs with zero
+dropped VRAM writes (`tools/headless-check/`, see `HANDOVER.md`).
 
 Where things stand and what to do next: [`HANDOVER.md`](HANDOVER.md).

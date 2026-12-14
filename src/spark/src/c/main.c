@@ -85,6 +85,9 @@ uint8_t  g_bb_panel_act;
 uint8_t  g_bb_menu_open;
 uint8_t  g_bb_menu_page;
 uint8_t  g_bb_menu_between;
+uint16_t g_bb_meta_pp;
+uint16_t g_bb_meta_prestiges;
+uint8_t  g_bb_meta_stars;
 
 World w;
 Run   run;
@@ -95,8 +98,6 @@ Meta  meta;
    when stuck on one stage. Spark is fixed at 60 Hz. */
 #define AUTOSAVE_MIN_FRAMES (30u * 60u)
 #define AUTOSAVE_MAX_FRAMES (120u * 60u)
-
-static uint8_t s_save_buf[SAVE_SLOT_SIZE];
 
 uint16_t game_owned_total(void)
 {
@@ -151,6 +152,7 @@ static void boot_checks(void)
     uint16_t seq;
     uint16_t hash1, hash2, meta_cs;
     uint8_t flags;
+    uint8_t *save_buf = savegame_boot_scratch();
 
     /* The fixed-bank 32-bit helpers themselves (sdcc32.s). */
     g_bb_mul_test = bb_mullong(0x12345678u, 0x9ABCDEF0u);
@@ -186,11 +188,11 @@ static void boot_checks(void)
 
     /* Save round trip: pack, validate, unpack (into the same objects,
      * whose checksums are recorded above), repack and compare. */
-    save_pack(s_save_buf, 1u, &meta, &run, &w, 0u);
+    save_pack(save_buf, 1u, &meta, &run, &w, 0u);
     seq = 0u;
-    g_bb_save_valid = save_valid(s_save_buf, &seq) ? 1u : 0u;
+    g_bb_save_valid = save_valid(save_buf, &seq) ? 1u : 0u;
     g_bb_save_seq = seq;
-    hash1 = buf_hash(s_save_buf, SAVE_SLOT_SIZE);
+    hash1 = buf_hash(save_buf, SAVE_SLOT_SIZE);
 
     world_init(&w, 9u); /* as in tests/test_save.c: unpack needs a seeded world */
     /* Zero the targets first: unpacking into the objects just packed would
@@ -198,15 +200,15 @@ static void boot_checks(void)
      * the comparisons spuriously. */
     memset(&meta, 0, sizeof meta);
     memset(&run, 0, sizeof run);
-    flags = save_unpack(s_save_buf, &meta, &run, &w);
+    flags = save_unpack(save_buf, &meta, &run, &w);
     g_bb_save_econ_match = (econ_checksum(&run) == g_bb_econ_checksum) ? 1u : 0u;
     g_bb_save_meta_match = (meta_checksum(&meta) == meta_cs) ? 1u : 0u;
     (void)flags; /* a between-runs save would set SAVE_BETWEEN_RUNS; this is not one */
 
-    save_pack(s_save_buf, 1u, &meta, &run, &w, 0u);
-    hash2 = buf_hash(s_save_buf, SAVE_SLOT_SIZE);
+    save_pack(save_buf, 1u, &meta, &run, &w, 0u);
+    hash2 = buf_hash(save_buf, SAVE_SLOT_SIZE);
     seq = 0u;
-    g_bb_save_unpack_ok = (hash1 == hash2 && save_valid(s_save_buf, &seq) && seq == 1u) ? 1u : 0u;
+    g_bb_save_unpack_ok = (hash1 == hash2 && save_valid(save_buf, &seq) && seq == 1u) ? 1u : 0u;
 
     /* Done means passed: a runner gating on g_bb_done must not treat
      * failed goldens as success. */
@@ -291,8 +293,11 @@ void main(void)
     g_bb_menu_open = 0u;
     g_bb_menu_page = 0u;
     g_bb_menu_between = 0u;
-    /* Option defaults (their C initialisers were wiped by bb_zero_data,
-       as on SMS the crt0 copy would have restored them). */
+    g_bb_meta_pp = 0u;
+    g_bb_meta_prestiges = 0u;
+    g_bb_meta_stars = 0u;
+    /* Explicit option defaults: Spark crt0 copies no non-zero initialised
+       data, so mutable file-scope state has no non-zero initialisers. */
     sound_enabled = true;
     sound_volume = SOUND_HIGH;
     flash_on = true;
@@ -305,15 +310,14 @@ void main(void)
     memset(&w, 0, sizeof w);
     memset(&meta, 0, sizeof meta);
     memset(&run, 0, sizeof run);
-    memset(s_save_buf, 0, sizeof s_save_buf);
 
     /* Video up first (black screen, sprites hidden) while the checks run
        their ~26 frames of compute. Then the options and save load, as on
        SMS: a valid save restores meta/run/world, otherwise a new game
        starts at stage 1. */
     gfx_init();
-    options_load();
     boot_checks();
+    options_load();
 
     world_init(&w, 1u);
     meta_init(&meta);
@@ -385,6 +389,7 @@ void main(void)
         }
         if (s_stage_cleared) sound_play(SFX_STAGE);
         s_stage_cleared = false;
+        savegame_frame(!ticked);
 
         g_bb_stage = run.stage;
         g_bb_alive = w.field.alive;
@@ -399,5 +404,14 @@ void main(void)
         g_bb_menu_open = menu_is_open() ? 1u : 0u;
         g_bb_menu_page = menu_page();
         g_bb_menu_between = menu_between_runs() ? 1u : 0u;
+        {
+            uint32_t pp = bn_to_u32(&meta.pp) >> 16;
+            uint16_t stars = 0u;
+            uint8_t t;
+            for (t = 0u; t < BALL_TYPES; t++) stars = (uint16_t)(stars + meta.stars[t]);
+            g_bb_meta_pp = (uint16_t)pp;
+            g_bb_meta_prestiges = meta.prestiges;
+            g_bb_meta_stars = stars > 255u ? 255u : (uint8_t)stars;
+        }
     }
 }

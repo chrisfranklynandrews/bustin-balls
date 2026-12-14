@@ -11,7 +11,7 @@ layout), `docs/design.md` §8 ("Spark port") and `docs/phases.md` Phase 11.
 | 1. Core on Spark (headless, goldens) | **done**, merged to `main` |
 | 2. Field and balls playable | **done**, merged to `main` |
 | 3. HUD, run shop, pause menu | **done**, merged to `main` (PR #3), review fixes included |
-| 4. Saves (single slot, survives restart) | **done**, on `spark/step4-saves` |
+| 4. Saves (single slot, survives restart) | **done**, on `spark/step4-saves`, review fixes included |
 | 5. Sound effects via `spark/music.h` | **next** |
 | 6. Title and polish, real-ball pool by measurement | to do |
 
@@ -47,8 +47,9 @@ Running and inspecting on Spark (needs dotnet):
 ```sh
 # Headless acceptance check: boots the .spk with garbage-filled RAM, scripts
 # pad input (menu, buy/sell, pages, options), writes through a temporary
-# file-backed save root, restarts against it, checks RESET GAME, and asserts
-# the published globals.
+# file-backed save root, checks timed autosave, RESET GAME, prestige
+# between-runs restore and injected read/write failures, and asserts the
+# published globals.
 dotnet run --project src/spark/tools/headless-check
 
 # Interactive (CLI with an ASCII frame preview; GUI without --cli)
@@ -107,7 +108,9 @@ ties the core pragmas to the SMS bank lists.
   tile byte equals the attribute byte.
 - **No RAM initialisation**: crt0 clears nothing on Spark (or SMS), and
   emulators zeroing RAM hides the bug. `bb_zero_data()` runs first; core
-  statics and cached values assume zero.
+  statics and cached values assume zero. Mutable file-scope state has no
+  non-zero initialisers either (nothing copies an `_INITIALIZER` image);
+  restore defaults explicitly in `main`.
 - **SDCC `_HOME` helpers**: `__mullong`/`__divulong` live in `_HOME`
   (RAM address) which Spark's crt0 does not copy. `src/asm/sdcc32.s`
   provides them in `_CODE`; avoid `uint32 %` and signed 32-bit `/` in
@@ -121,6 +124,14 @@ ties the core pragmas to the SMS bank lists.
   an options write carries the last saved game bytes rather than accidentally
   saving the live run. There is no erase command; RESET GAME writes an
   invalid slot plus the options, then the new game immediately after.
+  Distinguish absent/corrupt from unreadable: after repeated boot storage
+  failures all writes are blocked rather than risking the old payload.
+  A failed write leaves the old stored payload intact, so the shadow is
+  marked dirty and retried about once a second on spare frames; the
+  menu status row shows the failure and OPTIONS adds `SAVE ERROR`/
+  `RETRYING` or `SAVE UNREADABLE`/`OLD SAVE KEPT`.
+  The boot self-check reuses the shadow as its scratch buffer rather than
+  keeping another 768-byte buffer resident.
 - **Colour 0 is transparent on tile layers**: cracks and empty cells show
   the backdrop (black gradient), not a black tile.
 - **Known SDCC 4.6.0 miscompiles** (`docs/sdcc-bugs/`): avoid
