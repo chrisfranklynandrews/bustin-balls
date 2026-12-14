@@ -91,7 +91,7 @@ reaches 2 (stage 1 clears), `g_bb_alive`/`g_bb_ticks` advance, and the
 runner's dropped-VRAM-write count stays 0. Measured at 1 ball: CPU
 ~8% of a frame, VRAM work ≤47% into VBlank.
 
-## Step 3: HUD, run shop and pause menu (current state)
+## Step 3: HUD, run shop and pause menu
 
 The side panel (tile columns 28–39) shows cash/stage/PP/diamonds/ball
 counts and runs the shop (Up/Down type, Left/Right action, A buys with
@@ -121,11 +121,35 @@ Controls: D-pad as on SMS, **A** = Button 1 (buy/confirm), **B** =
 Button 2 (bulk/close), **Start** = Pause (open/close menu). X/Y/L/R/
 Select are unused so far.
 
-Not yet: sound effects are stubbed (`src/c/sound.c`, step 5), saves
-and options persistence are stubs (`src/c/savegame.c`, step 4 — the
-OPTIONS page toggles live in RAM only), and there is no DEBUG menu
-page. Headless check: scripted pad input buys and sells a ball through
-the panel and navigates menu pages, with zero dropped VRAM writes
-(`tools/headless-check/`, see `HANDOVER.md`).
+At the end of step 3, sound effects and saves were still stubs and there
+was no DEBUG menu page. Saves are now in (next section); sound remains
+stubbed (`src/c/sound.c`, step 5), and there is still no DEBUG page.
+
+## Step 4: saves (current state)
+
+`src/c/savegame.c` uses Spark's save service (`spark/save.h`). The Game
+ID in `packaging/spk-metadata.json` selects the save file; the payload is
+773 bytes: one 768-byte core save slot (the same bytes as SMS) followed
+by the 5-byte options block. Boot queries first and reads only the exact
+payload length. A valid save restores meta/run/world; a save made in the
+prestige shop reopens the shop between runs, while missing, wrong-length
+or corrupt data starts a new game. Bad or missing options use the SMS
+defaults (sound on, HIGH, flashes on).
+
+Writes happen where the menu already called for them (menu close,
+permanent purchases, straight after prestige, RESET GAME), at the timed
+autosave points from the SMS design (first stage clear after 30 s, or
+the 2-minute fallback on a no-simulation-tick frame), and when OPTIONS
+changes. Because the service replaces the whole payload and has no erase
+command, the module keeps a shadow payload: options writes carry the last
+saved game bytes rather than accidentally saving the live run, and RESET
+GAME first writes an invalid game slot plus the preserved options before
+writing the new game.
+
+The headless check now uses a temporary file-backed save root, restarts
+the cartridge against it and verifies that the stage, owned balls and
+sound option survive; it then exercises RESET GAME and restarts again to
+verify the game is reset while the options survive. All of this runs with
+zero dropped VRAM writes (`tools/headless-check/`, see `HANDOVER.md`).
 
 Where things stand and what to do next: [`HANDOVER.md`](HANDOVER.md).

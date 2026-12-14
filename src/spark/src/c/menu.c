@@ -528,6 +528,12 @@ void menu_open_help(void) __banked
     open_page(PG_HELP);
 }
 
+void menu_open_between(void) __banked
+{
+    open_page(PG_HELP);                 /* like every boot; UPGRADES is a page away */
+    between = true;
+}
+
 /* Something was bought: prices, balance and affordability change. */
 static void bought(uint8_t item)
 {

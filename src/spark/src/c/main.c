@@ -5,9 +5,10 @@
  * up (hidden sprites, black gradient - never undefined video state),
  * run the step-1 self-checks (32-bit helper vectors, RNG goldens, the
  * seeded boot-sequence golden, a save pack/unpack/repack round trip on
- * the scratch state), then start a new game (seed 1, a fresh run at
- * stage 1 - the same boot the SMS front-end does for a new save), draw
- * the panel, and open the menu on HELP as on SMS.
+ * the scratch state), then load the options and Spark save (or start a
+ * new game, seed 1, a fresh run at stage 1 - the same boot the SMS
+ * front-end does for a new save), draw the panel, and open the menu on
+ * HELP as on SMS (or reopen the prestige shop for a between-runs save).
  *
  * Loop: spark_wait_vblank() -> VRAM work for this frame (menu rows, or
  * panel rows + field dirty bricks + ball sprites; prestige flash) ->
@@ -38,6 +39,7 @@
 #include "panel.h"
 #include "prestige.h"
 #include "save.h"
+#include "savegame.h"
 #include "sound.h"
 #include "flash.h"
 #include "world.h"
@@ -87,6 +89,12 @@ uint8_t  g_bb_menu_between;
 World w;
 Run   run;
 Meta  meta;
+
+/* Timed autosave (design.md section 6): at the first stage clear after
+   30 s, where the new stage hides the hitch, or after 2 minutes anyway
+   when stuck on one stage. Spark is fixed at 60 Hz. */
+#define AUTOSAVE_MIN_FRAMES (30u * 60u)
+#define AUTOSAVE_MAX_FRAMES (120u * 60u)
 
 static uint8_t s_save_buf[SAVE_SLOT_SIZE];
 
@@ -219,13 +227,18 @@ static void boot_checks(void)
 static uint8_t s_acc;
 static uint32_t s_sim_ticks;
 static uint8_t s_collect_phase;
+static bool s_stage_cleared;             /* this frame: for the autosave */
+static uint16_t s_save_timer;
 
-static void simulate(void)
+static bool simulate(void)
 {
+    bool ticked = false;
+
     s_acc = (uint8_t)(s_acc + SIM_HZ);
     while (s_acc >= 60u) {
         s_acc = (uint8_t)(s_acc - 60u);
         world_step(&w);
+        ticked = true;
         s_sim_ticks++;
         /* Every 10 ticks (5x a second). A counter, not % 10 on a
          * uint32_t: that would pull __modulong from _HOME (sdcc32.s). */
@@ -236,13 +249,17 @@ static void simulate(void)
             meta_bank(&meta, &run);
         }
     }
-    if (w.field.alive == 0u)
+    if (w.field.alive == 0u) {
         econ_next_stage(&run, &w);
+        s_stage_cleared = true;
+    }
+    return ticked;
 }
 
 void main(void)
 {
     uint16_t prev_keys = 0u;
+    uint8_t loaded;
 
     /* RAM is power-on garbage: zero _DATA (every global and core
      * static) before anything reads/write it, then run the checks. */
@@ -283,26 +300,33 @@ void main(void)
     s_acc = 0u;
     s_sim_ticks = 0u;
     s_collect_phase = 0u;
+    s_stage_cleared = false;
+    s_save_timer = 0u;
     memset(&w, 0, sizeof w);
     memset(&meta, 0, sizeof meta);
     memset(&run, 0, sizeof run);
     memset(s_save_buf, 0, sizeof s_save_buf);
 
     /* Video up first (black screen, sprites hidden) while the checks run
-       their ~26 frames of compute, then a new game (seed 1, as on SMS
-       for a new save) and the menu on HELP, as on SMS. */
+       their ~26 frames of compute. Then the options and save load, as on
+       SMS: a valid save restores meta/run/world, otherwise a new game
+       starts at stage 1. */
     gfx_init();
+    options_load();
     boot_checks();
 
     world_init(&w, 1u);
     meta_init(&meta);
-    meta_start_run(&meta, &run, &w);
+    loaded = savegame_load();
+    if (loaded == SG_NONE) meta_start_run(&meta, &run, &w);
     gfx_request_redraw(&w);
     panel_init();
-    menu_open_help();
+    if (loaded == SG_BETWEEN) menu_open_between();
+    else menu_open_help();
 
     for (;;) {
         uint16_t keys, pressed, held;
+        bool menu_was_open, ticked = false;
 
         spark_wait_vblank();
         if (flash_active) flash_frame();
@@ -325,6 +349,7 @@ void main(void)
         held = (uint16_t)(keys & prev_keys);
         prev_keys = keys;
 
+        menu_was_open = menu_is_open();
         if (pressed & BTN_START) {
             if (menu_is_open()) menu_close();
             else menu_open();
@@ -341,7 +366,25 @@ void main(void)
             panel_update(false);
         }
         if (!menu_between_runs())
-            simulate();
+            ticked = simulate();
+
+        /* Timed autosave as on SMS: the first stage clear after 30 s, or
+           the 2-minute fallback on a frame with no simulation tick. The
+           menu keeps the timer reset and closing it saves, so a frame that
+           touched the menu never also takes an autosave. */
+        if (menu_is_open() || menu_was_open) {
+            s_save_timer = 0u;
+        } else {
+            if (s_save_timer < AUTOSAVE_MAX_FRAMES)
+                s_save_timer = (uint16_t)(s_save_timer + 1u);
+            if ((s_stage_cleared && s_save_timer >= AUTOSAVE_MIN_FRAMES) ||
+                    (s_save_timer >= AUTOSAVE_MAX_FRAMES && !ticked)) {
+                s_save_timer = 0u;
+                savegame_write(false);
+            }
+        }
+        if (s_stage_cleared) sound_play(SFX_STAGE);
+        s_stage_cleared = false;
 
         g_bb_stage = run.stage;
         g_bb_alive = w.field.alive;

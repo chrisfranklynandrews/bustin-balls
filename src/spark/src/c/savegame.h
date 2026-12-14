@@ -1,9 +1,8 @@
 /*
- * savegame.h - Spark save games (step 4 fills this in: one payload holding
- * a single SAVE_SLOT_SIZE slot image plus the 5-byte options block, via
- * spark/save.h - see src/core/save.h "Spark contract"). Until then these
- * are no-op stubs so the menu/panel ports compile against the final API:
- * no save ever loads, writes are dropped, options stay at their defaults.
+ * savegame.h - Spark save games: one save-service payload holding a single
+ * SAVE_SLOT_SIZE slot image plus the 5-byte options block, via spark/save.h
+ * (see src/core/save.h "Spark contract"). Runs rarely, but stays in the
+ * fixed bank: it is small and the boot path calls it before the menu.
  */
 #ifndef BB_SPARK_SAVEGAME_H
 #define BB_SPARK_SAVEGAME_H

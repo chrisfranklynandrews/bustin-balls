@@ -27,6 +27,8 @@ void menu_open(void) __banked;
 void menu_close(void) __banked;
 /* At boot: opens the menu on HELP, as on SMS. */
 void menu_open_help(void) __banked;
+/* At boot for a save made in the prestige shop: HELP, no run going. */
+void menu_open_between(void) __banked;
 /* Input for one frame (pressed edges). May close the menu. (CPU part.) */
 void menu_input(uint16_t pressed) __banked;
 /* Live refresh + one slot format per frame. (CPU part.) */

@@ -10,9 +10,9 @@ layout), `docs/design.md` §8 ("Spark port") and `docs/phases.md` Phase 11.
 |---|---|
 | 1. Core on Spark (headless, goldens) | **done**, merged to `main` |
 | 2. Field and balls playable | **done**, merged to `main` |
-| 3. HUD, run shop, pause menu | **done**, on `spark/step3-hud-menu` (PR #3), review fixes included |
-| 4. Saves (single slot, survives restart) | **next** |
-| 5. Sound effects via `spark/music.h` | to do |
+| 3. HUD, run shop, pause menu | **done**, merged to `main` (PR #3), review fixes included |
+| 4. Saves (single slot, survives restart) | **done**, on `spark/step4-saves` |
+| 5. Sound effects via `spark/music.h` | **next** |
 | 6. Title and polish, real-ball pool by measurement | to do |
 
 Nothing in `src/sms/` or `src/core/` was rewritten for Spark: the core is
@@ -46,7 +46,9 @@ Running and inspecting on Spark (needs dotnet):
 
 ```sh
 # Headless acceptance check: boots the .spk with garbage-filled RAM, scripts
-# pad input (menu, buy/sell, pages) and asserts the published globals.
+# pad input (menu, buy/sell, pages, options), writes through a temporary
+# file-backed save root, restarts against it, checks RESET GAME, and asserts
+# the published globals.
 dotnet run --project src/spark/tools/headless-check
 
 # Interactive (CLI with an ASCII frame preview; GUI without --cli)
@@ -79,7 +81,7 @@ per bank, watchpoints, stepping, disassembly with C source lines).
 | `c/panel.c/.h` | side HUD + run shop | bank 1 |
 | `c/menu.c/.h` | pause menu (6 release pages) | bank 1 |
 | `c/sound.c/.h` | **stub** (step 5) | fixed |
-| `c/savegame.c/.h` | **stub** (step 4) | fixed |
+| `c/savegame.c/.h` | single-payload save + options persistence | fixed |
 | `c/tile_data_packed.c` | packed 4bpp tiles, generated | bank 2 |
 | `asm/sdcc32.s` | `__mullong`/`__divulong` in `_CODE` | fixed |
 | `asm/bsszero.s` | zero `_DATA` before core code (crt0 does not clear RAM) | fixed |
@@ -115,6 +117,10 @@ ties the core pragmas to the SMS bank lists.
   `BB_SPARK_BANKED` (Spark bank = SMS bank − 1; the last bank is fixed).
   `__banked` calls take their arguments on the stack; keep per-frame code
   fixed-bank.
+- **The save service replaces the whole payload**: keep a shadow copy so
+  an options write carries the last saved game bytes rather than accidentally
+  saving the live run. There is no erase command; RESET GAME writes an
+  invalid slot plus the options, then the new game immediately after.
 - **Colour 0 is transparent on tile layers**: cracks and empty cells show
   the backdrop (black gradient), not a black tile.
 - **Known SDCC 4.6.0 miscompiles** (`docs/sdcc-bugs/`): avoid
@@ -124,18 +130,10 @@ ties the core pragmas to the SMS bank lists.
 
 ## Next steps
 
-1. **Step 4, saves.** Implement `src/c/savegame.c` on `spark/save.h`:
-   one payload = one 768-byte slot image + the 5-byte options block
-   (`SAVE_SLOT_SIZE` + options; see `src/core/save.h` "Spark contract").
-   The Game ID in `packaging/spk-metadata.json` (`0xBB000001`) names the
-   save; reads must ask for the exact stored length. Wire boot load
-   (`savegame_load`), the autosave points and menu writes (already
-   called), and the OPTIONS page persistence. Acceptance: progress
-   survives a restart with `--save-root`.
-2. **Step 5, sound.** Replace the `sound.c` stub with `spark/music.h`
+1. **Step 5, sound.** Replace the `sound.c` stub with `spark/music.h`
    effect streams (the SMS effects are step tables in `src/sms/sound.c`;
-   ten effects, tones + noise). OPTIONS volume/enable already exist.
-3. **Step 6, title and polish, pool measurement.** Title screen from
+   ten effects, tones + noise). OPTIONS volume/enable already persist.
+2. **Step 6, title and polish, pool measurement.** Title screen from
    `assets/title.png`; measure a larger real-ball pool with
    `MAX_BALLS` (`PROJECT_CFLAGS := -DMAX_BALLS=...`), using the
    diagnostics dump and the per-frame CPU figures; consider the DEBUG
