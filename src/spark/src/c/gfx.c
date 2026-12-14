@@ -21,6 +21,7 @@
 #include <spark/video.h>
 
 #include "gfx.h"
+#include "gfx_tiles.h"
 
 extern const uint8_t bb_brick_tiles[BB_BRICK_TILES_BYTES];
 extern const uint8_t bb_sprite_tiles[BB_SPRITE_TILES_BYTES];
@@ -250,12 +251,18 @@ static uint8_t fx_tick(World *w, uint8_t budget)
     return used;
 }
 
+/* Set when an alive brick is painted (a hit redraw), taken once a frame by
+ * main and posted as SFX_HIT: queueing it here keeps the banked sound call
+ * out of VBlank. */
+static bool s_hit_pending;
+
 static void draw_brick(World *w, uint8_t idx)
 {
     const Brick *b = &w->field.bricks[idx];
 
     if (b->info & BI_ALIVE) {
         paint_brick(b, fx_start(idx, FLASH_FRAMES) ? PAINT_FLASH : PAINT_NORMAL);
+        s_hit_pending = true;
     } else {
         paint_brick(b, fx_start(idx, (uint8_t)(2u * DEBRIS_LEN)) ? PAINT_DEBRIS0 : PAINT_NORMAL);
     }
@@ -352,6 +359,14 @@ void gfx_draw_balls(const World *w)
         spark_sprite_hide(&s_sprites[i]);
     spark_sprites_upload(s_sprites, 0u, count);
     s_uploaded = n; /* settled: the shrunk range was hidden by this upload */
+}
+
+bool gfx_take_hit(void)
+{
+    bool hit = s_hit_pending;
+
+    s_hit_pending = false;
+    return hit;
 }
 
 void gfx_request_redraw(World *w)

@@ -12,8 +12,8 @@ layout), `docs/design.md` §8 ("Spark port") and `docs/phases.md` Phase 11.
 | 2. Field and balls playable | **done**, merged to `main` |
 | 3. HUD, run shop, pause menu | **done**, merged to `main` (PR #3), review fixes included |
 | 4. Saves (single slot, survives restart) | **done**, on `spark/step4-saves`, review fixes included |
-| 5. Sound effects via `spark/music.h` | **next** |
-| 6. Title and polish, real-ball pool by measurement | to do |
+| 5. Sound effects via `spark/music.h` | **done**, verified; ready to commit |
+| 6. Title and polish, real-ball pool by measurement | **next** |
 
 Nothing in `src/sms/` or `src/core/` was rewritten for Spark: the core is
 shared, and the Spark front-end is a new `src/spark/` beside the SMS one.
@@ -74,23 +74,27 @@ per bank, watchpoints, stepping, disassembly with C source lines).
 
 | File | Role | Bank |
 |---|---|---|
-| `c/main.c` | boot checks, game state (`w`, `run`, `meta`), main loop, `simulate` | fixed |
+| `c/main.c` | game state (`w`, `run`, `meta`), main loop, `simulate` | fixed |
+| `c/bootchecks.c/.h` | step-1 boot self-checks, moved out of `main.c` | bank 2 |
 | `c/gfx.c/.h` | palettes, gradient backdrop, tile uploads, sweep/dirty/fx field draw, sprites | fixed |
 | `c/gfx_tiles.h` | pure tile lookups (shared with the host test) | header |
 | `c/text.c/.h` | text on the foreground boot font | fixed |
-| `c/flash.c/.h` | prestige palette fade | fixed |
+| `c/flash.c/.h` | prestige palette fade (rare, so banked) | bank 0 |
 | `c/panel.c/.h` | side HUD + run shop | bank 1 |
 | `c/menu.c/.h` | pause menu (6 release pages) | bank 1 |
-| `c/sound.c/.h` | **stub** (step 5) | fixed |
+| `c/sound.c/.h` | ten effects as `spark/music.h` streams, OPTIONS volume/enable | bank 2 |
 | `c/savegame.c/.h` | single-payload save + options persistence | fixed |
 | `c/tile_data_packed.c` | packed 4bpp tiles, generated | bank 2 |
 | `asm/sdcc32.s` | `__mullong`/`__divulong` in `_CODE` | fixed |
 | `asm/bsszero.s` | zero `_DATA` before core code (crt0 does not clear RAM) | fixed |
 
-Bank 0 of the cartridge = bignum/economy/levels/field_build/seek/autoplay;
-bank 1 = prestige/save + panel/menu; bank 2 = world_setup/level data +
-tiles; bank 3 = fixed code. `make lint` (`tools/check-spark-banks.sh`)
-ties the core pragmas to the SMS bank lists.
+Bank 0 of the cartridge = bignum/economy/levels/field_build/seek/autoplay
++ the prestige flash; bank 1 = prestige/save + panel/menu; bank 2 =
+world_setup/level data + tiles + boot checks + sound effects; bank 3 =
+fixed code. `make lint` (`tools/check-spark-banks.sh`) ties the core
+pragmas to the SMS bank lists. Sound and the boot checks moved out of the
+fixed bank at step 5: libspark's music player alone is ~3 KB there, and
+the fixed bank has only a few hundred bytes spare.
 
 ## Lessons that cost time (read before editing)
 
@@ -118,6 +122,15 @@ ties the core pragmas to the SMS bank lists.
   loudly if they are). IY and EDHL are preserved by those helpers.
 - **Banking**: banked modules need `#pragma codeseg BANKk` under
   `BB_SPARK_BANKED` (Spark bank = SMS bank − 1; the last bank is fixed).
+  `#pragma codeseg` only takes effect at file scope and cannot be
+  reverted mid-file, so a file is banked whole: split out a separate
+  file instead. Banked definitions also need `__banked` (the pragma
+  does not add it); put it on the header declaration.
+- **The fixed bank is nearly full.** libspark's music player is ~3 KB
+  and cannot move (it is in the SDK's fixed bank), so step 5 banked the
+  boot checks, sound streams and flash. Fixed `_CODE` is 16,271 of
+  16,384 bytes (about 110 spare). Any new per-frame code needs the same
+  treatment or headroom measured in `build/linked/game.map` first.
   `__banked` calls take their arguments on the stack; keep per-frame code
   fixed-bank.
 - **The save service replaces the whole payload**: keep a shadow copy so
@@ -141,10 +154,7 @@ ties the core pragmas to the SMS bank lists.
 
 ## Next steps
 
-1. **Step 5, sound.** Replace the `sound.c` stub with `spark/music.h`
-   effect streams (the SMS effects are step tables in `src/sms/sound.c`;
-   ten effects, tones + noise). OPTIONS volume/enable already persist.
-2. **Step 6, title and polish, pool measurement.** Title screen from
+1. **Step 6, title and polish, pool measurement.** Title screen from
    `assets/title.png`; measure a larger real-ball pool with
    `MAX_BALLS` (`PROJECT_CFLAGS := -DMAX_BALLS=...`), using the
    diagnostics dump and the per-frame CPU figures; consider the DEBUG
