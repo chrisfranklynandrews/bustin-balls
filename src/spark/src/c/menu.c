@@ -68,10 +68,17 @@ static const char *const pu_desc[PU_COUNT][2] = {
     { "+25 MAX BALLS A LEVEL", "UP TO 256" },
     { "BUY X10, X20, THEN MAX", "BUTTON B IN THE PANEL" },
 };
-static const char *const type_name[BALL_TYPES] = { "BAS", "HVY", "PSN", "SEK" };
+
 
 static bool     is_open, between, confirm, mods_dirty;
 static uint8_t  page, cursor, refresh;
+/* Deferred VRAM work: menu_open/menu_close run in the CPU part, but VRAM
+ * writes land only in VBlank, so menu_draw (the VBlank part) does them:
+ * on open the window background and hidden balls, on close the window's
+ * foreground text and icons, a few rows a frame. */
+static uint8_t  s_bg_pending;
+static uint8_t  s_clear_rows;
+#define CLEAR_ROWS_PER_FRAME 6u
 static uint16_t shown_stage;
 static uint32_t rows_dirty;
 static uint8_t  slot_stale, slot_ok;
@@ -171,14 +178,9 @@ static void rb_clear(void)
     }
 }
 
-static uint8_t style_attr(uint8_t style)
-{
-    return (style == TEXT_DIM) ? spark_tile_attributes(2u, 0u) : (uint8_t)SPARK_TEXT_ATTRIBUTES;
-}
-
 static void rb_text(uint8_t x, const char *s, uint8_t style)
 {
-    uint8_t attr = style_attr(style);
+    uint8_t attr = text_style_attr(style);
     while (*s && x < MW_USE) {
         s_rowbuf[x * 2u] = (uint8_t)*s++;
         s_rowbuf[x * 2u + 1u] = attr;
@@ -186,12 +188,17 @@ static void rb_text(uint8_t x, const char *s, uint8_t style)
     }
 }
 
-/* s right-aligned in the `width` columns starting at x (cut to width). */
+/* s right-aligned in the `width` columns starting at x (cut to width).
+   Too wide: keep the tail, not the head - a big number's magnitude is in
+   its exponent (e.g. 1.23e19737), which a head cut would drop. */
 static void rb_right(uint8_t x, uint8_t width, const char *s, uint8_t style)
 {
     uint8_t n = 0;
     while (s[n]) n++;
-    if (n > width) n = width;
+    if (n > width) {
+        s += (uint8_t)(n - width);
+        n = width;
+    }
     rb_text((uint8_t)(x + width - n), s, style);
 }
 
@@ -297,7 +304,7 @@ static void row_diamonds(uint8_t y)
         icon = (uint16_t)(TILE_ICON_BASE_SPRK + t * 2u);
         s_rowbuf[2u] = SPARK_TILE_LOW(icon);
         s_rowbuf[3u] = spark_tile_entry_attributes(icon, GFX_PAL_BANK_SPRITE, 0u);
-        rb_text(3, type_name[t], TEXT_NORMAL);
+        rb_text(3, bb_type_name[t], TEXT_NORMAL);
         if (type_unlocked(t)) {
             rb_text(7, "STAR", TEXT_NORMAL);
             rb_u16_right(12, 3, meta.stars[t], TEXT_NORMAL);
@@ -419,6 +426,7 @@ static void reset_game(void)
     between = false;
     mods_dirty = false;
     meta_start_run(&meta, &run, &w);
+    sound_play(SFX_STAGE);
     savegame_write(false);
     panel_shop_dirty();
     panel_update(true);                     /* the panel shows beside the menu */
@@ -474,22 +482,31 @@ static void enter_page(uint8_t p)
     confirm = false;
     rows_dirty = ALL_ROWS;
     slot_stale = 0xFFu;
+    slot_ok = 0u; /* the last page's formatted values are not this page's */
     shown_stage = run.stage;
+}
+
+static void open_page(uint8_t p)
+{
+    is_open = true;
+    refresh = 0;
+    s_bg_pending = 1u;      /* drawn by menu_draw, in VBlank */
+    s_clear_rows = 0u;
+    panel_cancel_pending(); /* a bulk buy must not run against a later run */
+    enter_page(p);
 }
 
 void menu_open(void) __banked
 {
-    is_open = true;
-    refresh = 0;
-    gfx_menu_bg();
-    gfx_hide_balls();
-    enter_page(page);
+    open_page(page);
 }
 
 void menu_close(void) __banked
 {
     is_open = false;
     confirm = false;
+    s_bg_pending = 0u;
+    s_clear_rows = 24u;     /* clear the text window, in VBlank */
     if (between) {
         between = false;
         meta_start_run(&meta, &run, &w);    /* with everything just bought */
@@ -499,17 +516,16 @@ void menu_close(void) __banked
     mods_dirty = false;
     savegame_write(false);
     panel_shop_dirty();
+    /* Forces a panel refresh in one go: four bignum formats at most, a
+     * one-frame hitch after a long run - accepted (the panel then redraws
+     * over its own row budget). */
     panel_update(true);
     gfx_request_redraw(&w);
 }
 
 void menu_open_help(void) __banked
 {
-    is_open = true;
-    refresh = 0;
-    gfx_menu_bg();
-    gfx_hide_balls();
-    enter_page(PG_HELP);
+    open_page(PG_HELP);
 }
 
 /* Something was bought: prices, balance and affordability change. */
@@ -631,5 +647,20 @@ void menu_cpu(void) __banked
 
 void menu_draw(void) __banked
 {
-    draw_some_rows();
+    if (s_bg_pending) {
+        s_bg_pending = 0u;
+        gfx_menu_bg();
+        gfx_hide_balls();
+    }
+    if (s_clear_rows > 0u) {
+        uint8_t n = 0u;
+        while (n < CLEAR_ROWS_PER_FRAME && s_clear_rows > 0u) {
+            spark_tilemap_fill(SPARK_LAYER_FOREGROUND, MX,
+                               (uint8_t)(MY + 24u - s_clear_rows), MW_USE, 1u,
+                               32u, SPARK_TEXT_ATTRIBUTES);
+            s_clear_rows--;
+            n = (uint8_t)(n + 1u);
+        }
+    }
+    if (is_open) draw_some_rows();
 }

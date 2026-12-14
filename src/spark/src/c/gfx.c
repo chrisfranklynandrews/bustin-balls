@@ -373,7 +373,11 @@ void gfx_set_tile(uint8_t layer, uint8_t x, uint8_t y, uint16_t tile, uint8_t at
 
 void gfx_menu_bg(void)
 {
-    spark_tilemap_fill(SPARK_MAIN_LAYER, GFX_FIELD_X, GFX_FIELD_Y, GRID_W, GRID_H,
+    /* Full width, the field's rows: tile byte == attribute byte (both 3),
+     * so spark_tilemap_fill does it as one 3 KB DMA fill instead of 24 row
+     * transfers (which ate most of a VBlank). Columns outside the field
+     * stay solid until the next menu; the backdrop there is black too. */
+    spark_tilemap_fill(SPARK_MAIN_LAYER, 0u, GFX_FIELD_Y, SPARK_TILEMAP_SIZE, GRID_H,
                        TILE_SOLID_SPRK, spark_tile_attributes(GFX_PAL_BANK_BG, 0u));
 }
 

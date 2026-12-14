@@ -17,10 +17,6 @@
 
 #include "bb_types.h"
 
-/* Page ids (published for headless checks). */
-enum { MENU_PG_PRESTIGE = 0, MENU_PG_UPGRADES, MENU_PG_DIAMONDS,
-       MENU_PG_OPTIONS, MENU_PG_GLOSSARY, MENU_PG_HELP, MENU_PAGES };
-
 /* All banked (cartridge bank 1, as SMS bank 2): the menu is the largest
    front-end module and runs at most a few rows a frame. */
 bool menu_is_open(void) __banked;

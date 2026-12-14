@@ -14,7 +14,8 @@ extern Run   run;
 extern Meta  meta;
 
 uint16_t game_owned_total(void);
-/* Redraw the whole playfield over the next frames (after a menu). */
-void     game_redraw_field(void);
+
+/* HUD short names, one table for the panel, menu and glossary. */
+extern const char *const bb_type_name[BALL_TYPES];
 
 #endif

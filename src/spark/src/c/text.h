@@ -10,6 +10,11 @@
 
 enum { TEXT_NORMAL = 0, TEXT_DIM = 1 };
 
+/* Tilemap attribute byte for a text style (normal: boot font bank 15;
+   dim: bank 2, whose palette entry 1 is grey). Shared so the panel and
+   menu cannot drift from text_at. */
+uint8_t text_style_attr(uint8_t style);
+
 /* Prints s at (x, y) on the foreground layer. */
 void    text_at(uint8_t x, uint8_t y, const char *s, uint8_t style);
 /* Prints s right-aligned in the `width` columns starting at x (padded with
@@ -18,7 +23,5 @@ void    text_right(uint8_t x, uint8_t y, uint8_t width, const char *s, uint8_t s
 /* Decimal digits of v into buf (NUL-terminated, buf >= 6 chars); returns
    the number of digits. */
 uint8_t text_u16(char *buf, uint16_t v);
-/* text_right of a decimal number. */
-void    text_u16_right(uint8_t x, uint8_t y, uint8_t width, uint16_t v, uint8_t style);
 
 #endif

@@ -9,14 +9,14 @@
 
 #define TEXT_MAX 24u
 
-static uint8_t style_attr(uint8_t style)
+uint8_t text_style_attr(uint8_t style)
 {
     return (style == TEXT_DIM) ? spark_tile_attributes(2u, 0u) : (uint8_t)SPARK_TEXT_ATTRIBUTES;
 }
 
 void text_at(uint8_t x, uint8_t y, const char *s, uint8_t style)
 {
-    spark_text_print(SPARK_TEXT_LAYER, x, y, s, style_attr(style));
+    spark_text_print(SPARK_TEXT_LAYER, x, y, s, text_style_attr(style));
 }
 
 void text_right(uint8_t x, uint8_t y, uint8_t width, const char *s, uint8_t style)
@@ -47,11 +47,4 @@ uint8_t text_u16(char *buf, uint16_t v)
     buf[i++] = (char)('0' + v);
     buf[i] = '\0';
     return i;
-}
-
-void text_u16_right(uint8_t x, uint8_t y, uint8_t width, uint16_t v, uint8_t style)
-{
-    char buf[6];
-    (void)text_u16(buf, v);
-    text_right(x, y, width, buf, style);
 }

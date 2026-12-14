@@ -98,10 +98,7 @@ uint16_t game_owned_total(void)
     return n;
 }
 
-void game_redraw_field(void)
-{
-    gfx_request_redraw(&w);
-}
+const char *const bb_type_name[BALL_TYPES] = { "BAS", "HVY", "PSN", "SEK" };
 
 struct mulvec { uint32_t a, b, want; };
 struct divvec { uint32_t a, b, want; };
@@ -309,10 +306,14 @@ void main(void)
 
         spark_wait_vblank();
         if (flash_active) flash_frame();
-        if (menu_is_open()) {
-            menu_draw();
-        } else {
-            panel_draw();
+        /* VBlank part, port-write work first: the panel's text writes are
+           lost if VBlank ends early, while the DMA work after them (menu
+           rows, field rows, sprites) just completes at the next VBlank.
+           The menu window covers columns 0-22 only, so the panel shows
+           beside it; the field and balls draw only when it is closed. */
+        panel_draw();
+        menu_draw();
+        if (!menu_is_open()) {
             gfx_draw_dirty(&w);
             gfx_draw_balls(&w);
         }
@@ -334,6 +335,7 @@ void main(void)
         }
         if (menu_is_open()) {
             menu_cpu();
+            panel_update(false); /* the HUD keeps live beside the menu */
         } else {
             panel_frame();
             panel_update(false);
@@ -346,7 +348,9 @@ void main(void)
         g_bb_nballs = w.nballs;
         g_bb_ticks = s_sim_ticks;
         g_bb_owned_total = game_owned_total();
-        g_bb_cash_hi = (run.cash.m >> 16) > 0xFFFFu ? 0xFFFFu : (uint16_t)(run.cash.m >> 16);
+        /* Whole cash units (the economy keeps 16 fraction bits); bn_to_u32
+           saturates, so the >> 16 already fits 16 bits. */
+        g_bb_cash_hi = (uint16_t)(bn_to_u32(&run.cash) >> 16);
         g_bb_panel_type = panel_sel_type();
         g_bb_panel_act = panel_sel_act();
         g_bb_menu_open = menu_is_open() ? 1u : 0u;

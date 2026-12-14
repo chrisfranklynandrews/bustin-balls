@@ -48,7 +48,6 @@ enum { PS_PRICE = 0, PS_LOCKED, PS_FULL, PS_MAX, PS_NONE, PS_REFUND };
 /* Upgrade kind of an SPD / POW action. */
 #define ACT_KIND(a) ((uint8_t)((a) - ACT_SPD))
 
-static const char * const type_name[BALL_TYPES] = { "BAS", "HVY", "PSN", "SEK" };
 static const char *const act_name[ACTS] = { "BALL+", "SPD", "POW", "BALL-" };
 static const uint8_t bulk_qty[4] = { 1u, 10u, 20u, 255u };
 static const char *const bulk_name[4] = { "BUY x1", "BUY x10", "BUY x20", "BUY MAX" };
@@ -178,6 +177,15 @@ void panel_shop_dirty(void) __banked
     shop_dirty = true;
 }
 
+void panel_cancel_pending(void) __banked
+{
+    pending = 0;
+    repeat = 0;
+    fresh = false;
+    sounded = false;
+    shop_dirty = true;
+}
+
 uint8_t panel_sel_type(void) __banked { return sel_type; }
 uint8_t panel_sel_act(void) __banked { return sel_act; }
 
@@ -269,7 +277,7 @@ static void draw_label_row(uint8_t r)
     case 11u: text_at(PX, (uint8_t)(PY + 11u), "BALLS", TEXT_NORMAL); break;
     default:
         text_at((uint8_t)(PX + 1u), (uint8_t)(PY + r),
-                type_name[(uint8_t)(r - ROW_TYPES)], TEXT_NORMAL);
+                bb_type_name[(uint8_t)(r - ROW_TYPES)], TEXT_NORMAL);
         break;
     }
 }
@@ -284,7 +292,7 @@ static void draw_hud_rows(uint8_t max_rows)
     if (used < max_rows && (hud_dirty & ROWBIT(4u))) { text_right(PX, (uint8_t)(PY + 4u), PW, row_stage, TEXT_NORMAL); hud_dirty &= ~ROWBIT(4u); used++; }
     if (used < max_rows && (hud_dirty & ROWBIT(7u))) { text_right(PX, (uint8_t)(PY + 7u), PW, row_pp, TEXT_NORMAL); hud_dirty &= ~ROWBIT(7u); used++; }
     if (used < max_rows && (hud_dirty & ROWBIT(9u))) { text_right(PX, (uint8_t)(PY + 9u), PW, row_dia, TEXT_NORMAL); hud_dirty &= ~ROWBIT(9u); used++; }
-    if (used < max_rows && (hud_dirty & ROWBIT(12u))) { text_right(PX, (uint8_t)(PY + 12u), PW, row_total, TEXT_NORMAL); hud_dirty &= ~ROWBIT(12u); }
+    if (used < max_rows && (hud_dirty & ROWBIT(12u))) { text_right(PX, (uint8_t)(PY + 12u), PW, row_total, TEXT_NORMAL); hud_dirty &= ~ROWBIT(12u); used++; }
     for (t = 0u; t < BALL_TYPES; t++) {
         uint8_t r = (uint8_t)(ROW_TYPES + t);
         if (used < max_rows && (hud_dirty & ROWBIT(r))) {

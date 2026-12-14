@@ -18,31 +18,27 @@ static const uint8_t *flash_seq; /* brightness per frame; 0xFF ends */
 static const uint8_t seq_prestige[] = { 1, 1, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3,
                                         3, 3, 2, 2, 2, 1, 1, 1, 0, 0xFFu };
 
-/* One palette brightened by k steps per channel (k = 0..3). */
+/* One palette brightened by k steps per channel (k = 0..3). k == 0 is the
+ * base palette itself (the last sequence step restores it), as in SMS
+ * flash.c: a step brightens each 2-bit channel, capped at its maximum. */
 static void bright(const uint16_t *src, uint8_t k)
 {
     uint8_t i;
-    uint16_t c, v;
+    uint16_t c, r, g, b;
 
     for (i = 0u; i < 16u; i++) {
         c = src[i];
-        v = (uint16_t)(c & 0xF800u);
-        if (k) {
-            uint16_t r = (uint16_t)((c >> 11) + (uint16_t)((uint16_t)k * 10u));
-            if (r > 31u) r = 31u;
-            v = (uint16_t)((r << 11) | (v & 0x07E0u));
-            {
-                uint16_t g = (uint16_t)(((c >> 5) & 0x3Fu) + (uint16_t)((uint16_t)k * 21u));
-                if (g > 63u) g = 63u;
-                v = (uint16_t)(v | (uint16_t)(g << 5));
-            }
-            {
-                uint16_t b = (uint16_t)((c & 0x1Fu) + (uint16_t)((uint16_t)k * 10u));
-                if (b > 31u) b = 31u;
-                v = (uint16_t)(v | b);
-            }
+        if (k == 0u) {
+            flash_buf[i] = c;
+            continue;
         }
-        flash_buf[i] = v;
+        r = (uint16_t)((c >> 11) + (uint16_t)((uint16_t)k * 10u));
+        if (r > 31u) r = 31u;
+        g = (uint16_t)(((c >> 5) & 0x3Fu) + (uint16_t)((uint16_t)k * 21u));
+        if (g > 63u) g = 63u;
+        b = (uint16_t)((c & 0x1Fu) + (uint16_t)((uint16_t)k * 10u));
+        if (b > 31u) b = 31u;
+        flash_buf[i] = (uint16_t)((r << 11) | (g << 5) | b);
     }
 }
 

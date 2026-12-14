@@ -28,6 +28,9 @@ void panel_frame(void) __banked;
 void panel_draw(void) __banked;
 /* RESET GAME: cancels a bulk buy in progress, cursor back to the start. */
 void panel_reset(void) __banked;
+/* Cancels a bulk buy in progress (menu opened, or the run it was buying
+   for is gone): nothing stranded executes later against another run. */
+void panel_cancel_pending(void) __banked;
 /* Prices or availability changed outside the panel (new run, menu
    purchases): recompute the shop rows at the next panel_draw. */
 void panel_shop_dirty(void) __banked;

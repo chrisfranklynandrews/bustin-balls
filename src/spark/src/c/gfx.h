@@ -42,8 +42,10 @@
 #define BB_TILE_DATA_BANK     2u    /* constseg BANK2 in tile_data_packed.c */
 /* Layer-0 tile for the ball-type icons (uploaded from bb_sprite_tiles). */
 #define TILE_ICON_BASE_SPRK   256u
-/* Layer-1 solid tile (menu background), pattern filled with colour 1. */
-#define TILE_SOLID_SPRK       1u
+/* Layer-1 solid tile (menu background), pattern filled with colour 1.
+ * Its index equals the background palette bank (3), so a full-width
+ * tilemap fill is one DMA transfer (tile byte == attribute byte). */
+#define TILE_SOLID_SPRK       3u
 
 /* The base colours of a palette bank (0..3), for the prestige flash. */
 const uint16_t *gfx_palette(uint8_t bank);
@@ -57,8 +59,8 @@ uint16_t gfx_brick_tile(const Brick *b, uint8_t cx, uint8_t cy);
 /* Sprite tile (0-based) for a ball type. */
 uint8_t gfx_ball_sprite(uint8_t type);
 
-/* One frame of field drawing: a redraw sweep (2 rows a frame) after a stage
- * load, otherwise up to 8 dirty bricks, with hit-flash/debris effects.
+/* One frame of field drawing: a redraw sweep (1 row a frame) after a stage
+ * load, otherwise up to 6 dirty bricks, with hit-flash/debris effects.
  * Must be called in VBlank (right after spark_wait_vblank()). */
 void gfx_draw_dirty(World *w);
 
