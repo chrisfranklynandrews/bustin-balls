@@ -304,7 +304,7 @@ static void row_diamonds(uint8_t y)
         rb_cursor(t);
         icon = (uint16_t)(TILE_ICON_BASE_SPRK + t * 2u);
         s_rowbuf[2u] = SPARK_TILE_LOW(icon);
-        s_rowbuf[3u] = spark_tile_entry_attributes(icon, GFX_PAL_BANK_SPRITE, 0u);
+        s_rowbuf[3u] = spark_tile_entry_attributes(icon, GFX_PAL_BANK_ICON, 0u);
         rb_text(3, bb_type_name[t], TEXT_NORMAL);
         if (type_unlocked(t)) {
             rb_text(7, "STAR", TEXT_NORMAL);

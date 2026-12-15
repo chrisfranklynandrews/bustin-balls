@@ -2,7 +2,7 @@
  * Side HUD and run shop (port of src/sms/panel.c): tile columns 28-39,
  * right of the 24x24-cell playfield (field at x=4), rows 3-26. Text is
  * the foreground boot font (white bank 15, dim bank 2); icons are layer-0
- * tiles 256+ in the sprite palette bank, as SMS palette 1.
+ * tiles 256+ in their own palette bank 5 (split from the ball sprites).
  *
  *   row  0 CASH      row  1 value
  *   row  3 STAGE     row  4 value
@@ -17,8 +17,8 @@
  * (rows relative to the panel origin y=3)
  *
  * SMS formats and draws in one pass because its VDP accepts writes during
- * active display; here panel_update (CPU) formats into caches and queues
- * rows, panel_draw (VBlank) prints them.
+ * active display; here panel_update (CPU) formats into caches and composes
+ * rows in RAM, panel_draw (VBlank) only DMAs them.
  */
 #include <spark/input.h>
 #include <spark/text.h>
@@ -302,7 +302,7 @@ static void compose_type_row(uint8_t t, uint8_t r)
 
     prow_clear();
     PROW[0] = SPARK_TILE_LOW(icon);
-    PROW[1] = spark_tile_entry_attributes(icon, GFX_PAL_BANK_SPRITE, 0u);
+    PROW[1] = spark_tile_entry_attributes(icon, GFX_PAL_BANK_ICON, 0u);
     prow_text(1u, bb_type_name[t], TEXT_NORMAL);
     prow_right(7u, 5u, row_owned[t], unlocked ? TEXT_NORMAL : TEXT_DIM);
     prow_flush(r);

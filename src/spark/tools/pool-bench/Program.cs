@@ -15,7 +15,7 @@
  *     warmup  frames run before measuring, >= 0 (default 120)
  *
  * Exit status is 0 only if the measurement measured what it claims: the
- * expected real-ball pool (min(owned, MAX_BALLS=32 in src/spark/Makefile))
+ * expected real-ball pool (min(owned, MAX_BALLS from src/spark/Makefile))
  * was reached, the boot menu was closed for the whole run, at least 90%
  * of the expected simulation ticks advanced (50/60 per frame), and no
  * VRAM writes were dropped. Missed frames are reported but do not fail
@@ -24,6 +24,7 @@
  * Needs dotnet and the franklyn-spark sibling checkout (Spark.Core).
  */
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Spark.Core;
 
 const int SaveFlagsOffset = 133;
@@ -31,8 +32,6 @@ const int SaveStageOffset = 136;
 const int SaveOwnedOffset = 168;      /* 4 uint16 owned counts, before the cached prices */
 const int SaveChecksumOffset = 766;
 const ushort PayloadSize = 768 + 5;
-
-const int ExpectedMaxBalls = 32; /* MAX_BALLS in src/spark/Makefile */
 
 int ownedTotal = 256, type = 3, sampleFrames = 600, warmupFrames = 120;
 if (!TryArg(0, ref ownedTotal) || !TryArg(1, ref type) ||
@@ -65,6 +64,19 @@ if (warmupFrames < 0 || warmupFrames > 10000000)
 var root = FindRepoRoot();
 var spkPath = Path.Combine(root, "src/spark/dist/bustin-balls-spark.spk");
 var noiPath = Path.Combine(root, "src/spark/dist/bustin-balls-spark.noi");
+if (!File.Exists(spkPath) || !File.Exists(noiPath))
+{
+    Console.WriteLine($"FAIL: {spkPath} or {noiPath} is missing: run `make spark` first");
+    return 1;
+}
+var makefile = File.ReadAllText(Path.Combine(root, "src/spark/Makefile"));
+var maxBallsMatch = Regex.Match(makefile, @"-DMAX_BALLS=(\d+)u?");
+if (!maxBallsMatch.Success)
+{
+    Console.WriteLine("FAIL: -DMAX_BALLS not found in src/spark/Makefile");
+    return 1;
+}
+var expectedMaxBalls = int.Parse(maxBallsMatch.Groups[1].Value, CultureInfo.InvariantCulture);
 var spkBytes = File.ReadAllBytes(spkPath);
 
 var symbols = new Dictionary<string, ushort>();
@@ -101,10 +113,10 @@ if (!StepUntil(r1, () => ByteAt(r1, "_g_bb_menu_open") == 1, 4000))
 Press(r1, SparkControllerButtons.B);
 var payload = ReadPayload(store1, r1.SaveIdentity);
 if (payload.Length != PayloadSize || Read16(payload, SaveStageOffset) == 0 ||
-    Read16(payload, SaveOwnedOffset) != 1 || payload[SaveFlagsOffset] != 0)
+    Read16(payload, SaveOwnedOffset) != 1 || Read8(payload, SaveFlagsOffset) != 0)
 {
     Console.WriteLine($"FAIL: unexpected save template (len={payload.Length}, stage={Read16(payload, SaveStageOffset)}, " +
-                      $"owned0={Read16(payload, SaveOwnedOffset)}, flags={payload[SaveFlagsOffset]})");
+                      $"owned0={Read16(payload, SaveOwnedOffset)}, flags={Read8(payload, SaveFlagsOffset)})");
     return 1;
 }
 
@@ -207,8 +219,10 @@ Console.WriteLine($"  per-frame cycles: min {busy[0]} p50 {busy[sampleFrames / 2
  * measure the pool it claims. Missed frames alone do not fail (stage-load
  * hitches); dropped writes, a wrong pool, a menu left open, or major
  * tick loss do. */
-var expectedPool = Math.Min(ownedTotal, ExpectedMaxBalls);
-var expectedTicks = (uint)(sampleFrames * 50 / 60);
+var expectedPool = Math.Min(ownedTotal, expectedMaxBalls);
+/* Rounded, for the message only; the gate below compares the exact
+   90% fraction without truncating it to zero on very short runs. */
+var expectedTicks = (uint)((sampleFrames * 50L + 30) / 60);
 var ok = true;
 void Gate(bool pass, string what)
 {
@@ -219,9 +233,10 @@ void Gate(bool pass, string what)
     }
 }
 Gate(dropped == 0, $"{dropped} dropped VRAM writes");
-Gate(nballsMax == expectedPool, $"expected pool {expectedPool} real balls, saw {nballsMax} (MAX_BALLS changed? ExpectedMaxBalls must match src/spark/Makefile)");
+Gate(nballsMax == expectedPool, $"expected pool {expectedPool} real balls, saw {nballsMax} (MAX_BALLS in src/spark/Makefile is {expectedMaxBalls})");
 Gate(menuSeen == 0, $"menu was open for {menuSeen} measured frames");
-Gate(ticksDelta * 10 >= expectedTicks * 9, $"only {ticksDelta} of ~{expectedTicks} expected ticks advanced");
+Gate((ulong)ticksDelta * 60u >= (ulong)sampleFrames * 45u,
+     $"only {ticksDelta} of ~{expectedTicks} expected ticks advanced");
 return ok ? 0 : 1;
 
 bool TryArg(int index, ref int value)

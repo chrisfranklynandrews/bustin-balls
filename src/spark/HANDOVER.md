@@ -105,10 +105,11 @@ tiles + boot checks + sound effects; bank 3 = the loading-screen title
 data and its loader; bank 4 = fixed code. `make lint`
 (`tools/check-spark-banks.sh`) ties the core pragmas to the SMS bank
 lists. Sound and the boot checks moved out of the fixed bank at step 5:
-libspark's music player alone is ~3 KB there, and the fixed bank has
-only a few hundred bytes spare (16,213 of 16,384 after step 6). Bank 1
-is at 15,695 bytes after step 6's panel changes; `_DATA` is 5,948 bytes
-at `MAX_BALLS=32`.
+libspark's music player alone is ~3 KB there, and the fixed bank is
+nearly full: `_CODE` is 16,334 of 16,384 bytes (50 spare) after the
+palette pass. Bank 1 is at 15,695 bytes after step 6's panel changes;
+`_DATA` is 6,032 bytes at `MAX_BALLS=32`, leaving about 1.6 KB of stack
+below the 8 KB RAM top.
 
 ## Lessons that cost time (read before editing)
 
@@ -157,11 +158,11 @@ at `MAX_BALLS=32`.
   does not add it); put it on the header declaration.
 - **The fixed bank is nearly full.** libspark's music player is ~3 KB
   and cannot move (it is in the SDK's fixed bank), so step 5 banked the
-  boot checks, sound streams and flash. Fixed `_CODE` is 16,271 of
-  16,384 bytes (about 110 spare). Any new per-frame code needs the same
-  treatment or headroom measured in `build/linked/game.map` first.
-  `__banked` calls take their arguments on the stack; keep per-frame code
-  fixed-bank.
+  boot checks, sound streams and flash. Fixed `_CODE` is 16,334 of
+  16,384 bytes (50 spare) after the palette pass. Any new per-frame code
+  needs the same treatment or headroom measured in
+  `build/linked/game.map` first. `__banked` calls take their arguments on
+  the stack; keep per-frame code fixed-bank.
 - **The save service replaces the whole payload**: keep a shadow copy so
   an options write carries the last saved game bytes rather than accidentally
   saving the live run. There is no erase command; RESET GAME writes an
@@ -194,8 +195,10 @@ at `MAX_BALLS=32`.
 
 ## Next steps
 
-None for Spark v1: steps 1-6 are built and verified. The remaining
-roadmap item is the Amiga 1200 phase (`docs/phases.md`).
+None for Spark v1: steps 1-6 are built and verified. Post-v1 Spark
+improvements (using more of the platform: palettes, gradient, music,
+PCM, layers, buttons) are catalogued in `ROADMAP.md`. The remaining
+roadmap item in `docs/phases.md` is the Amiga 1200 phase.
 
 Step 6 summary (for the record):
 

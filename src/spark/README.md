@@ -77,7 +77,8 @@ Two constraints to know:
 ## Step 2: field and balls
 
 The game now plays: after the boot checks, `gfx_init()` uploads the
-palettes (SMS colours mapped to banks 0/1), a black gradient backdrop,
+RGB565 palettes (bricks bank 0, ball sprites 1, dim text 2, menu
+background 3, HUD icons 5, normal text 15), a black gradient backdrop,
 the packed brick/flash/debris/diamond tiles and the ball sprites
 (`src/c/tile_data_packed.c`, generated from `src/sms/tile_data.c` by
 `node tools/convert_spark_tiles.mjs` — rerun it after any `tilec.c`

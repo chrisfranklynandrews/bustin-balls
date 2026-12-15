@@ -1,7 +1,8 @@
 /*
- * flash.h - the prestige palette flash (port of src/sms/flash.c): the base
- * palettes (gfx.c banks 0..3) are brightened step by step in VBlank, so a
- * flash needs no tiles or VRAM. flash_on false (OPTIONS) turns it off.
+ * flash.h - the prestige palette flash (port of src/sms/flash.c): the game
+ * palettes (gfx.c banks 0, 1, 2 and 5) are brightened step by step in
+ * VBlank, so a flash needs no tiles or VRAM. Bank 3 (menu background black)
+ * and bank 15 (text) are left alone. flash_on false (OPTIONS) turns it off.
  */
 #ifndef BB_SPARK_FLASH_H
 #define BB_SPARK_FLASH_H

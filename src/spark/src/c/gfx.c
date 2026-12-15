@@ -26,34 +26,40 @@
 extern const uint8_t bb_brick_tiles[BB_BRICK_TILES_BYTES];
 extern const uint8_t bb_sprite_tiles[BB_SPRITE_TILES_BYTES];
 
-/* SMS colours are 2 bits a channel (tiles.c RGB(r,g,b)); expand to RGB565
- * by bit replication, so 3 reaches full scale (white = 0xFFFF). */
-#define SPK_RGB(r, g, b) \
-    ((uint16_t)(((uint16_t)(((uint16_t)(r) << 3) | ((uint16_t)(r) << 1) | ((uint16_t)(r) >> 1)) << 11) | \
-                ((uint16_t)((((uint16_t)(g) << 4) | ((uint16_t)(g) << 2) | (uint16_t)(g)) << 5)) | \
-                ((uint16_t)(((uint16_t)(b) << 3) | ((uint16_t)(b) << 1) | ((uint16_t)(b) >> 1)))))
+/* 8-bit channels to RGB565 (5-6-5), truncated like the hardware. Full
+ * RGB565 replaces the SMS 2-bit palette expansion: the tile colour indices
+ * are unchanged, only what each index maps to is richer. */
+#define SPK_RGB565(r, g, b) \
+    ((uint16_t)((((uint16_t)(r) & 0xF8u) << 8) | (((uint16_t)(g) & 0xFCu) << 3) | \
+                ((uint16_t)(b) >> 3)))
 
-/* Bank 0: the SMS background palette (bricks), same indices as tiles.c. */
+/* Bank 0: bricks. Same indices as the SMS background palette (tiles.c
+ * bg_palette): 0 black, 1 white (steel highlight, hit flash, gem glint),
+ * 2-4 red highlight/body/shadow (large), 5-7 blue (rect),
+ * 8-9 steel body/shadow (small), 10 poison green, 11 cash gold,
+ * 12 diamond cyan, 13-15 spare. */
 static const uint16_t s_field_pal[16] = {
-    SPK_RGB(0,0,0), SPK_RGB(3,3,3),
-    SPK_RGB(3,1,1), SPK_RGB(2,0,0), SPK_RGB(1,0,0),
-    SPK_RGB(1,2,3), SPK_RGB(0,1,2), SPK_RGB(0,0,1),
-    SPK_RGB(2,2,2), SPK_RGB(1,1,1),
-    SPK_RGB(0,3,0), SPK_RGB(3,2,0), SPK_RGB(0,3,3),
-    SPK_RGB(0,0,0), SPK_RGB(0,0,0), SPK_RGB(0,0,0),
+    SPK_RGB565(0x00, 0x00, 0x00), SPK_RGB565(0xFF, 0xFF, 0xFF),
+    SPK_RGB565(0xFF, 0x9A, 0x80), SPK_RGB565(0xE0, 0x30, 0x28), SPK_RGB565(0x6A, 0x10, 0x14),
+    SPK_RGB565(0x90, 0xC8, 0xFF), SPK_RGB565(0x28, 0x64, 0xE0), SPK_RGB565(0x10, 0x2A, 0x70),
+    SPK_RGB565(0xC8, 0xD0, 0xDC), SPK_RGB565(0x5A, 0x64, 0x74),
+    SPK_RGB565(0x34, 0xE0, 0x50), SPK_RGB565(0xFF, 0xC8, 0x38), SPK_RGB565(0x38, 0xE0, 0xFF),
+    0, 0, 0, /* 13-15 unused: zero, so a tile-data error shows as black */
 };
 
-/* Bank 1: the SMS sprite palette (balls, later the HUD text). */
+/* Bank 1: ball sprites. 0 transparent, 1 white core (Basic), 2 ball rim,
+ * 3 rim shade, 5/6/7 Poison green / Seeking yellow / Heavy magenta. */
 static const uint16_t s_sprite_pal[16] = {
-    SPK_RGB(0,0,0), SPK_RGB(3,3,3), SPK_RGB(2,2,2), SPK_RGB(1,1,1),
-    SPK_RGB(0,0,0), SPK_RGB(0,3,0), SPK_RGB(3,3,0), SPK_RGB(3,0,3),
+    SPK_RGB565(0x00, 0x00, 0x00), SPK_RGB565(0xFF, 0xFF, 0xFF),
+    SPK_RGB565(0xD8, 0xDC, 0xE4), SPK_RGB565(0x5A, 0x62, 0x74),
+    SPK_RGB565(0x90, 0x98, 0xA8), SPK_RGB565(0x30, 0xE0, 0x58),
+    SPK_RGB565(0xFF, 0xE0, 0x48), SPK_RGB565(0xFF, 0x50, 0xC8),
     0, 0, 0, 0, 0, 0, 0, 0,
 };
 
-/* Bank 2: dim text (SMS grey font: palette colour 2). Entry 1 is the ink;
- * every other entry is black (unused). */
+/* Bank 2: dim text. Entry 1 is the ink; every other entry is black. */
 static const uint16_t s_dim_pal[16] = {
-    SPK_RGB(0,0,0), SPK_RGB(2,2,2),
+    SPK_RGB565(0x00, 0x00, 0x00), SPK_RGB565(0x8A, 0x90, 0xA0),
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 };
 
@@ -61,12 +67,30 @@ static const uint16_t s_dim_pal[16] = {
  * opaque black; entry 0 would be transparent and is never used. */
 static const uint16_t s_bg_pal[16] = { 0u };
 
+/* Bank 5: HUD and menu ball-type icons, split from the sprite bank so the
+ * tiny 2x2 cores and rim can be brighter than a moving ball's. */
+static const uint16_t s_icon_pal[16] = {
+    SPK_RGB565(0x00, 0x00, 0x00), SPK_RGB565(0xFF, 0xFF, 0xFF),
+    SPK_RGB565(0xE8, 0xEC, 0xF4), SPK_RGB565(0x70, 0x78, 0x88),
+    SPK_RGB565(0x98, 0xA0, 0xB0), SPK_RGB565(0x30, 0xFF, 0x60),
+    SPK_RGB565(0xFF, 0xE8, 0x30), SPK_RGB565(0xFF, 0x48, 0xD8),
+    0, 0, 0, 0, 0, 0, 0, 0,
+};
+
+/* Bank 15: normal text (the boot font's ink is colour 1). Loaded
+ * explicitly instead of trusting the palette the boot left behind. */
+static const uint16_t s_text_pal[16] = {
+    SPK_RGB565(0x00, 0x00, 0x00), SPK_RGB565(0xFF, 0xFF, 0xFF),
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+};
+
 const uint16_t *gfx_palette(uint8_t bank)
 {
     switch (bank) {
     case 1u: return s_sprite_pal;
     case 2u: return s_dim_pal;
     case 3u: return s_bg_pal;
+    case GFX_PAL_BANK_ICON: return s_icon_pal;
     default: return s_field_pal;
     }
 }
@@ -94,6 +118,8 @@ void gfx_init(void)
     spark_palette_load((uint8_t)(GFX_PAL_BANK_SPRITE * 16u), s_sprite_pal, 16u);
     spark_palette_load((uint8_t)(GFX_PAL_BANK_DIM * 16u), s_dim_pal, 16u);
     spark_palette_load((uint8_t)(GFX_PAL_BANK_BG * 16u), s_bg_pal, 16u);
+    spark_palette_load((uint8_t)(GFX_PAL_BANK_ICON * 16u), s_icon_pal, 16u);
+    spark_palette_load((uint8_t)(SPARK_TEXT_BANK * 16u), s_text_pal, 16u);
     g_bb_init_phase = 3u;
     spark_gradient_load(0u, s_black, 240u);
     spark_gradient_scroll(0u); /* register is undefined at power-on; only 240 of 512 entries are loaded */
@@ -222,8 +248,10 @@ static uint16_t paint_cell_tile(const Brick *b, uint8_t i, uint8_t j, uint8_t mo
 /* Compose a brick's rows into this frame's paint queue (CPU part).
  * Whole bricks only: if the queue cannot hold every row, paint none
  * of them (a half-painted brick would corrupt the field until its
- * next redraw; a skipped one is merely deferred). With the capacity
- * assert above this cannot trigger at the current budget. */
+ * next redraw). The capacity assert above makes this unreachable at
+ * the current budget. If it ever fires, the caller has already spent
+ * its dirty/FX state, so the paint is lost until the next full
+ * redraw - not merely deferred. */
 static void paint_brick(const Brick *b, uint8_t mode)
 {
     uint8_t size = (uint8_t)(b->info & BI_SIZE_MASK);
@@ -378,6 +406,13 @@ static spark_sprite_t s_sprites[SPARK_SPRITE_COUNT];
  * measurement, in step 6 - never silently past the sprite array). */
 _Static_assert(MAX_BALLS <= SPARK_SPRITE_COUNT,
                "MAX_BALLS must not exceed the Spark sprite count");
+/* The direct entry fill below packs positions into uint8_t bytes: the field
+ * must stay on screen (24x24 cells at (4,3) is 224x216 of 320x240), which
+ * also keeps the pixel offsets below 256. */
+_Static_assert((GFX_FIELD_X * 8u) + (GRID_W * 8u) <= 320u,
+               "the field must fit the Spark screen width");
+_Static_assert((GFX_FIELD_Y * 8u) + (GRID_H * 8u) <= 240u,
+               "the field must fit the Spark screen height");
 
 /* Entries uploaded last frame: only max(current, previous) entries are
  * rebuilt and DMA'd each frame (the rest keep their hidden state from

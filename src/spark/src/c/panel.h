@@ -3,9 +3,9 @@
  *
  * Spark split (VRAM writes land only in VBlank, formatting is CPU work):
  * panel_input/panel_frame/panel_update run in the CPU part of the frame
- * (purchases execute, values are compared and formatted into caches);
- * panel_draw runs in VBlank and prints the shop rows and changed HUD
- * rows from those caches.
+ * (purchases execute, values are compared and formatted into caches, and
+ * rows are composed in RAM); panel_draw runs in VBlank and only DMAs the
+ * composed shop and HUD rows from those caches.
  *
  * All banked (cartridge bank 1, with the menu): the fixed bank is tight,
  * and a few trampolines a frame cost nothing measurable.
@@ -32,7 +32,7 @@ void panel_reset(void) __banked;
    for is gone): nothing stranded executes later against another run. */
 void panel_cancel_pending(void) __banked;
 /* Prices or availability changed outside the panel (new run, menu
-   purchases): recompute the shop rows at the next panel_draw. */
+   purchases): recompute the shop rows at the next panel_update. */
 void panel_shop_dirty(void) __banked;
 /* Selection, for published state (headless checks). */
 uint8_t panel_sel_type(void) __banked;
