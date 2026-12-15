@@ -85,8 +85,9 @@ void gfx_draw_balls(void);
 void gfx_request_redraw(World *w);
 
 /* True and cleared when a live brick was painted (hit flash) since the
- * last call. Paint happens in VBlank, where the banked sound call must not
- * run: main posts SFX_HIT from the CPU section, once a frame. */
+ * last call. Painting is composed in the CPU section
+ * (gfx_prepare_dirty); main posts SFX_HIT from there too, once a frame,
+ * keeping the banked sound call out of VBlank entirely. */
 bool gfx_take_hit(void);
 /* True while a sweep is drawing rows (panel text shares the budget). */
 bool gfx_sweep_active(void);

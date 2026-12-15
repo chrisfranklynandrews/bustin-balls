@@ -237,9 +237,11 @@ void main(void)
 
         spark_wait_vblank();
         if (flash_active) flash_frame();
-        /* VBlank part, port-write work first: the panel's text writes are
-           lost if VBlank ends early, while the DMA work after them (menu
-           rows, field rows, sprites) just completes at the next VBlank.
+        /* VBlank part, port-write work first, then DMA (step 6): the
+           flash's palette writes are lost if VBlank ends early, while
+           the DMA after them (panel/menu/field rows, sprites) just
+           completes at the next VBlank. Rows and sprites were composed
+           in RAM in the CPU section below; VBlank only transfers them.
            The menu window covers columns 0-22 only, so the panel shows
            beside it; the field and balls draw only when it is closed. */
         panel_draw();

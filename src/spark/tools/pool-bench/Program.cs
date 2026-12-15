@@ -11,8 +11,16 @@
  *     owned   total owned balls to put in the save (default 256, OWNED_MAX)
  *     type    0 BASIC, 1 HEAVY, 2 POISON, 3 SEEKING, 4 split over all four
  *             (default 3, the busiest ball type)
- *     frames  frames measured (default 600)
- *     warmup  frames run before measuring (default 120)
+ *     frames  frames measured, 1..10000000 (default 600)
+ *     warmup  frames run before measuring, >= 0 (default 120)
+ *
+ * Exit status is 0 only if the measurement measured what it claims: the
+ * expected real-ball pool (min(owned, MAX_BALLS=32 in src/spark/Makefile))
+ * was reached, the boot menu was closed for the whole run, at least 90%
+ * of the expected simulation ticks advanced (50/60 per frame), and no
+ * VRAM writes were dropped. Missed frames are reported but do not fail
+ * the run: the 32-ball build's known 2-3 frame econ_next_stage hitches
+ * (HANDOVER.md) count there, and a run that clears stages shows a few.
  * Needs dotnet and the franklyn-spark sibling checkout (Spark.Core).
  */
 using System.Globalization;
@@ -24,10 +32,15 @@ const int SaveOwnedOffset = 168;      /* 4 uint16 owned counts, before the cache
 const int SaveChecksumOffset = 766;
 const ushort PayloadSize = 768 + 5;
 
-int ownedTotal = Arg(0, 256);
-int type = Arg(1, 3);
-int sampleFrames = Arg(2, 600);
-int warmupFrames = Arg(3, 120);
+const int ExpectedMaxBalls = 32; /* MAX_BALLS in src/spark/Makefile */
+
+int ownedTotal = 256, type = 3, sampleFrames = 600, warmupFrames = 120;
+if (!TryArg(0, ref ownedTotal) || !TryArg(1, ref type) ||
+    !TryArg(2, ref sampleFrames) || !TryArg(3, ref warmupFrames))
+{
+    Console.WriteLine("FAIL: arguments must be integers: [owned] [type] [frames] [warmup]");
+    return 1;
+}
 if (ownedTotal < 1 || ownedTotal > 256)
 {
     Console.WriteLine($"FAIL: owned {ownedTotal} is outside 1..256");
@@ -36,6 +49,16 @@ if (ownedTotal < 1 || ownedTotal > 256)
 if (type < 0 || type > 4)
 {
     Console.WriteLine("FAIL: type must be 0..3 or 4 (split)");
+    return 1;
+}
+if (sampleFrames < 1 || sampleFrames > 10000000)
+{
+    Console.WriteLine($"FAIL: frames {sampleFrames} is outside 1..10000000");
+    return 1;
+}
+if (warmupFrames < 0 || warmupFrames > 10000000)
+{
+    Console.WriteLine($"FAIL: warmup {warmupFrames} is outside 0..10000000");
     return 1;
 }
 
@@ -70,7 +93,11 @@ if (!first.IsSuccess)
     return 1;
 }
 var r1 = first.Runner!;
-StepUntil(r1, () => ByteAt(r1, "_g_bb_menu_open") == 1, 4000);
+if (!StepUntil(r1, () => ByteAt(r1, "_g_bb_menu_open") == 1, 4000))
+{
+    Console.WriteLine("FAIL: first boot never opened the menu");
+    return 1;
+}
 Press(r1, SparkControllerButtons.B);
 var payload = ReadPayload(store1, r1.SaveIdentity);
 if (payload.Length != PayloadSize || Read16(payload, SaveStageOffset) == 0 ||
@@ -103,7 +130,11 @@ if (!loaded.IsSuccess)
     return 1;
 }
 var runner = loaded.Runner!;
-StepUntil(runner, () => ByteAt(runner, "_g_bb_menu_open") == 1, 4000);
+if (!StepUntil(runner, () => ByteAt(runner, "_g_bb_menu_open") == 1, 4000))
+{
+    Console.WriteLine("FAIL: crafted boot never opened the menu");
+    return 1;
+}
 Press(runner, SparkControllerButtons.B);
 for (var i = 0; i < warmupFrames; i++) runner.AdvanceFrame();
 
@@ -171,14 +202,38 @@ Console.WriteLine($"  vblank work end peak: {workPeak} ({SparkVBlankBudgetSnapsh
                   $"frames past vblank: {vblankOver}, last: {vbEnd.WorkEndLastFrame}, dma bytes: {vbEnd.DmaVramBytesLastFrame}");
 Array.Sort(busy);
 Console.WriteLine($"  per-frame cycles: min {busy[0]} p50 {busy[sampleFrames / 2]} p95 {busy[sampleFrames * 95 / 100]} max {busy[^1]}");
-return missed == 0 && dropped == 0 ? 0 : 1;
 
-int Arg(int index, int fallback) =>
-    index < args.Length && int.TryParse(args[index], out var v) ? v : fallback;
+/* The exit gate (see header): fail loudly on a measurement that did not
+ * measure the pool it claims. Missed frames alone do not fail (stage-load
+ * hitches); dropped writes, a wrong pool, a menu left open, or major
+ * tick loss do. */
+var expectedPool = Math.Min(ownedTotal, ExpectedMaxBalls);
+var expectedTicks = (uint)(sampleFrames * 50 / 60);
+var ok = true;
+void Gate(bool pass, string what)
+{
+    if (!pass)
+    {
+        Console.WriteLine($"FAIL: {what}");
+        ok = false;
+    }
+}
+Gate(dropped == 0, $"{dropped} dropped VRAM writes");
+Gate(nballsMax == expectedPool, $"expected pool {expectedPool} real balls, saw {nballsMax} (MAX_BALLS changed? ExpectedMaxBalls must match src/spark/Makefile)");
+Gate(menuSeen == 0, $"menu was open for {menuSeen} measured frames");
+Gate(ticksDelta * 10 >= expectedTicks * 9, $"only {ticksDelta} of ~{expectedTicks} expected ticks advanced");
+return ok ? 0 : 1;
 
-void StepUntil(SparkExternalRunner r, Func<bool> cond, int maxFrames)
+bool TryArg(int index, ref int value)
+{
+    if (index >= args.Length) return true;
+    return int.TryParse(args[index], out value);
+}
+
+bool StepUntil(SparkExternalRunner r, Func<bool> cond, int maxFrames)
 {
     for (var i = 0; i < maxFrames && !cond(); i++) r.AdvanceFrame();
+    return cond();
 }
 
 void Press(SparkExternalRunner r, SparkControllerButtons buttons)

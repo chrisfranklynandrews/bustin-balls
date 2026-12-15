@@ -204,7 +204,7 @@ The boot sequence now opens on the SMS loading screen: `src/c/title.c`
 (Spark bank 3, next to its data) draws the title image from
 `assets/title.png` (converted by `tools/convert_spark_title.mjs` from
 the SMS `title_image.c` into packed Spark tiles, an RGB565 palette in
-bank 4 and a Spark tilemap), `BUSTIN' BALLS`, a 20-cell loading bar,
+palette bank 4 and a Spark tilemap), `BUSTIN' BALLS`, a 20-cell loading bar,
 `LOADING` and two rows of fresh bricks, as on SMS. The boot self-checks
 run behind it (~26 frames), then `title_hold()` keeps the screen up and
 fills the bar for a total of about two seconds before blanking it for

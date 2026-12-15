@@ -66,6 +66,32 @@ function checkGfxH() {
         fail("gfx.h: GFX_PAL_BANK_TITLE is " + m[1] + ", expected " + PAL_BANK);
 }
 
+/* The data bank is named in three places that must agree or the title
+ * DMA reads the wrong cartridge bank at runtime with no build failure:
+ * DATA_BANK here (the generated file's constseg), title.c's codeseg/
+ * constseg pragmas, and src/spark/Makefile's BANK_COUNT (the fixed
+ * bank is the last one, so BANK_COUNT == DATA_BANK + 2). */
+function checkBankPlacement() {
+    const titleC = readFileSync(join(ROOT, "src/spark/src/c/title.c"), "utf8");
+    for (const seg of ["codeseg", "constseg"]) {
+        const want = "#pragma " + seg + " BANK" + DATA_BANK;
+        if (!titleC.includes(want))
+            fail("title.c: missing '" + want + "' - it must match DATA_BANK " + DATA_BANK +
+                 " in convert_spark_title.mjs (the loader runs from the data bank)");
+    }
+    const mk = readFileSync(join(ROOT, "src/spark/Makefile"), "utf8");
+    const bm = mk.match(/^BANK_COUNT\s*:=\s*(\d+)/m);
+    if (!bm) fail("src/spark/Makefile: BANK_COUNT not found");
+    if (Number(bm[1]) !== DATA_BANK + 2)
+        fail("src/spark/Makefile: BANK_COUNT is " + bm[1] + ", expected " + (DATA_BANK + 2) +
+             " (title data bank " + DATA_BANK + " plus the fixed bank)");
+    const meta = readFileSync(join(ROOT, "src/spark/packaging/spk-metadata.json"), "utf8");
+    const mm = meta.match(/"bankCount"\s*:\s*(\d+)/);
+    if (!mm || Number(mm[1]) !== DATA_BANK + 2)
+        fail("spk-metadata.json: bankCount must be " + (DATA_BANK + 2) +
+             " to match BANK_COUNT/DATA_BANK");
+}
+
 function convertTile(src, t) {
     const out = new Uint8Array(TILE);
     for (let y = 0; y < 8; y++) {
@@ -161,6 +187,7 @@ function fmtBytes(name, data, perLine = 16) {
 }
 
 checkGfxH();
+checkBankPlacement();
 goldenCheck();
 paletteGoldenCheck();
 const text = readFileSync(SRC, "utf8");

@@ -9,8 +9,8 @@
  *    behind the sim, as on SMS where the SAT copy precedes simulate()).
  *  - Colour 0 is transparent: cracks and empty cells show the black
  *    gradient backdrop, which stands in for SMS palette colour 0.
- *  - No 8-sprites-per-line limit to rotate around (32 a line, pool <= 12
- *    for now), so balls are not rotated through the table.
+ *  - No 8-sprites-per-line limit to rotate around (32 a line, pool is
+ *    MAX_BALLS=32), so balls are not rotated through the table.
  */
 #include <stdint.h>
 
@@ -171,9 +171,15 @@ uint8_t gfx_ball_sprite(uint8_t type)
    the tile lookups and per-row copies in VBlank overran the window once
    several real balls were live, and a late DMA missed the VBlank. */
 #define DIRTY_PER_FRAME 6u
-/* 1 row a frame: sweep rows are composed in RAM and DMA'd. */
-#define SWEEP_ROWS   1u
-#define PAINT_Q_MAX  (DIRTY_PER_FRAME * 2u)  /* a brick is at most 2 rows */
+/* Paint queue capacity in tilemap rows. One frame paints at most
+ * DIRTY_PER_FRAME bricks and a brick is at most 2 rows tall
+ * (brick_h: BRICK_LARGE), so 12 rows would exactly fit; the queue is
+ * twice that so the whole-brick guard in paint_brick never triggers
+ * today, and the assert ties the two constants together if either
+ * changes. */
+#define PAINT_Q_MAX  24u
+_Static_assert(PAINT_Q_MAX >= DIRTY_PER_FRAME * 2u,
+               "paint queue must hold a full frame of brick rows");
 
 static uint8_t s_fx_idx[FX_MAX], s_fx_time[FX_MAX];
 
@@ -213,18 +219,22 @@ static uint16_t paint_cell_tile(const Brick *b, uint8_t i, uint8_t j, uint8_t mo
     return (b->info & BI_ALIVE) ? gfx_brick_tile(b, i, j) : TILE_BLANK;
 }
 
-/* Compose a brick's rows into this frame's paint queue (CPU part). */
+/* Compose a brick's rows into this frame's paint queue (CPU part).
+ * Whole bricks only: if the queue cannot hold every row, paint none
+ * of them (a half-painted brick would corrupt the field until its
+ * next redraw; a skipped one is merely deferred). With the capacity
+ * assert above this cannot trigger at the current budget. */
 static void paint_brick(const Brick *b, uint8_t mode)
 {
     uint8_t size = (uint8_t)(b->info & BI_SIZE_MASK);
     uint8_t bw = brick_w(size), bh = brick_h(size);
     uint8_t i, j;
 
+    if ((uint8_t)(s_paintn + bh) > PAINT_Q_MAX) return;
     for (j = 0u; j < bh; j++) {
         PaintRow *q;
         uint16_t tile;
 
-        if (s_paintn >= PAINT_Q_MAX) return;
         q = &s_paintq[s_paintn];
         for (i = 0u; i < bw; i++) {
             tile = paint_cell_tile(b, i, j, mode);
@@ -311,7 +321,7 @@ static void draw_row(World *w, uint8_t y)
 
 /*
  * Rows still to redraw in a sweep. A sweep starts when a full refresh is
- * requested (new stage) and redraws SWEEP_ROWS rows per frame with the
+ * requested (new stage) and redraws one row per frame with the
  * display on - no blank frames. Bricks changed during the sweep are queued
  * as normal and drawn after it.
  *
@@ -383,11 +393,10 @@ static uint8_t s_upload_count;
  * part has plenty of time and VBlank only DMAs the table.
  *
  * Ball positions are cells*256 + fraction in 0..23; the pixel is field
- * origin + x>>5 - 2, computed from the high byte (cell) and the top 3
- * bits of the low byte, 0..221 on screen. The hardware encodes x-160 /
- * y-120 as nine signed bits: low byte in the entry, sign bit in
- * `extended`. Tile is the ball type (gfx_ball_sprite is the identity),
- * 0..3, 8x8, palette bank 1, band 0.
+ * origin + (pos >> 5) - 2, 0..221 on screen. The hardware encodes
+ * x-160 / y-120 as nine signed bits: low byte in the entry, sign bit
+ * in `extended`. Tile is gfx_ball_sprite(type), 0..3, 8x8, palette
+ * bank 1, band 0.
  */
 void gfx_prepare_balls(const World *w)
 {
@@ -400,14 +409,16 @@ void gfx_prepare_balls(const World *w)
 
     for (i = 0u; i < n; i++) {
         const Ball *b = &w->balls[i];
-        /* Little-endian int16 x, y: x low, x high, y low, y high. */
-        const uint8_t *xy = (const uint8_t *)&b->x;
-        uint8_t px = (uint8_t)((GFX_FIELD_X * 8u - 2u) + ((uint8_t)(xy[1] << 3) | (uint8_t)(xy[0] >> 5)));
-        uint8_t py = (uint8_t)((GFX_FIELD_Y * 8u - 2u) + ((uint8_t)(xy[3] << 3) | (uint8_t)(xy[2] >> 5)));
+        /* Positions stay inside the field (0..23 cells), so the
+         * unsigned shift is the pixel offset within the cell grid. */
+        uint16_t ux = (uint16_t)b->x;
+        uint16_t uy = (uint16_t)b->y;
+        uint8_t px = (uint8_t)((GFX_FIELD_X * 8u - 2u) + (ux >> 5));
+        uint8_t py = (uint8_t)((GFX_FIELD_Y * 8u - 2u) + (uy >> 5));
         spark_sprite_t *s = &s_sprites[i];
 
         s->y_low = (uint8_t)(py - 120u);
-        s->tile_low = b->type;
+        s->tile_low = gfx_ball_sprite(b->type);
         s->attributes = spark_sprite_attributes(GFX_PAL_BANK_SPRITE, SPRITE_ATTR_SIZE_8X8);
         s->x_low = (uint8_t)(px - 160u);
         s->extended = (uint8_t)((px < 160u ? SPRITE_EXT_X_HIGH : 0u) |

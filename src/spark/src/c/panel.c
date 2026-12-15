@@ -299,7 +299,7 @@ static void compose_type_row(uint8_t t, uint8_t r)
     uint16_t icon = (uint16_t)(TILE_ICON_BASE_SPRK + t * 2u + (t == sel_type ? 1u : 0u));
     bool unlocked = (run.mods.unlocked & (uint8_t)(1u << t)) != 0u;
 
-    
+
     prow_clear();
     PROW[0] = SPARK_TILE_LOW(icon);
     PROW[1] = spark_tile_entry_attributes(icon, GFX_PAL_BANK_SPRITE, 0u);
@@ -324,7 +324,7 @@ static void compose_action_row(void)
         for (i = 0u; i < n; i++) buf[(PW - 1u) - n + i] = lv[i];
     }
     buf[PW] = '\0';
-    
+
     prow_clear();
     prow_text(0u, buf, TEXT_NORMAL);
     prow_flush(ROW_ACTION);
@@ -335,7 +335,7 @@ static void compose_price_row(void)
     static const char *const status[5] = { "", "LOCKED", "FULL", "MAX", "NONE" };
 
     /* price_str/state/afford were formatted in panel_update (CPU work). */
-    
+
     prow_clear();
     if (price_state == PS_REFUND) {
         /* "+" in front so a refund can't be mistaken for a price */
@@ -351,7 +351,7 @@ static void compose_price_row(void)
 static void compose_bulk_row(void)
 {
     if (bulk_sel > run.mods.bulk) bulk_sel = run.mods.bulk;
-    
+
     prow_clear();
     if (sel_act == ACT_SELL) prow_right(0u, PW, "SELL x1", TEXT_NORMAL);
     else if (run.mods.bulk) prow_right(0u, PW, bulk_name[bulk_sel], TEXT_NORMAL);
@@ -360,7 +360,7 @@ static void compose_bulk_row(void)
 
 static void compose_label_row(uint8_t r)
 {
-    
+
     prow_clear();
     switch (r) {
     case 0u: prow_text(0u, "CASH", TEXT_NORMAL); break;
@@ -396,16 +396,10 @@ static void panel_prepare(void)
     if (used < max_rows && (hud_dirty & ROWBIT(7u))) { prow_clear(); prow_right(0u, PW, row_pp, TEXT_NORMAL); prow_flush(7u); hud_dirty &= ~ROWBIT(7u); used++; }
     if (used < max_rows && (hud_dirty & ROWBIT(9u))) { prow_clear(); prow_right(0u, PW, row_dia, TEXT_NORMAL); prow_flush(9u); hud_dirty &= ~ROWBIT(9u); used++; }
     if (used < max_rows && (hud_dirty & ROWBIT(12u))) { prow_clear(); prow_right(0u, PW, row_total, TEXT_NORMAL); prow_flush(12u); hud_dirty &= ~ROWBIT(12u); used++; }
-    for (t = 0u; t < BALL_TYPES; t++) {
-        uint8_t r = (uint8_t)(ROW_TYPES + t);
-        uint32_t bit = ROWBIT(r);
-        if (used < max_rows && ((hud_dirty | label_dirty) & bit)) {
-            compose_type_row(t, r);
-            hud_dirty &= ~bit;
-            label_dirty &= ~bit;
-            used++;
-        }
-    }
+    /* The shop's price/action/bulk rows go before the type rows: on a
+     * selection change the type rows carry the new cursor, and drawing
+     * them first left the old price/action beside it for a couple of
+     * frames (at 2 rows a frame, the four type rows went first). */
     if (used < max_rows && (hud_dirty & ROWBIT(ROW_PRICE))) {
         compose_price_row();
         hud_dirty &= ~ROWBIT(ROW_PRICE);
@@ -420,6 +414,16 @@ static void panel_prepare(void)
         compose_bulk_row();
         hud_dirty &= ~ROWBIT(ROW_BULK);
         used++;
+    }
+    for (t = 0u; t < BALL_TYPES; t++) {
+        uint8_t r = (uint8_t)(ROW_TYPES + t);
+        uint32_t bit = ROWBIT(r);
+        if (used < max_rows && ((hud_dirty | label_dirty) & bit)) {
+            compose_type_row(t, r);
+            hud_dirty &= ~bit;
+            label_dirty &= ~bit;
+            used++;
+        }
     }
     for (i = 0u; i < 5u && used < max_rows; i++) {
         uint8_t r = label_rows[i];
