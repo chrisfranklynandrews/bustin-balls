@@ -2,8 +2,8 @@
   "title": "Bustin' Balls",
   "publisher": "Chris Franklyn",
   "gameId": "0xBB000001",
-  "buildDate": 20261214,
-  "bankCount": 4,
+  "buildDate": 20261215,
+  "bankCount": 5,
   "resetVector": "0xC000",
   "nmiVector": "0xFFF0",
   "irqVector": "0xFFF5",
@@ -11,6 +11,7 @@
     "build/linked/banks/bank0.bin",
     "build/linked/banks/bank1.bin",
     "build/linked/banks/bank2.bin",
-    "build/linked/banks/bank3.bin"
+    "build/linked/banks/bank3.bin",
+    "build/linked/banks/bank4.bin"
   ]
 }

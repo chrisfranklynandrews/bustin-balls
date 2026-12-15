@@ -4,16 +4,19 @@ State of the Bustin' Balls → Spark port, written so another session can
 continue without the conversation. Read this, then `README.md` (build and
 layout), `docs/design.md` §8 ("Spark port") and `docs/phases.md` Phase 11.
 
-## Status (as of 2026-12-14)
+## Status (as of 2026-12-15)
 
 | Step | State |
 |---|---|
 | 1. Core on Spark (headless, goldens) | **done**, merged to `main` |
 | 2. Field and balls playable | **done**, merged to `main` |
 | 3. HUD, run shop, pause menu | **done**, merged to `main` (PR #3), review fixes included |
-| 4. Saves (single slot, survives restart) | **done**, on `spark/step4-saves`, review fixes included |
-| 5. Sound effects via `spark/music.h` | **done**, verified; ready to commit |
-| 6. Title and polish, real-ball pool by measurement | **next** |
+| 4. Saves (single slot, survives restart) | **done**, merged to `main` (PR #4), review fixes included |
+| 5. Sound effects via `spark/music.h` | **done**, merged to `main` (PR #5) |
+| 6. Title and polish, real-ball pool by measurement | **done**, on `spark/step6-title` |
+
+The Spark port is feature-complete for v1 (steps 1-6). What remains is
+the later Amiga 1200 phase (see `docs/phases.md`).
 
 Nothing in `src/sms/` or `src/core/` was rewritten for Spark: the core is
 shared, and the Spark front-end is a new `src/spark/` beside the SMS one.
@@ -61,6 +64,11 @@ dotnet run --project spark-emulator/Spark.Sre -- --cli \
 dotnet run --project spark-emulator/Spark.Sre -- \
   --external .../bustin-balls-spark.spk --autostart external \
   --diagnostics-out out.txt --diagnostics-frames 200
+
+# Real-ball pool benchmark (step 6): boots a crafted save owning N balls
+# of one type (3=seeking, 4=split) and reports per-frame CPU %, ticks
+# advanced and VBlank work-end over the measured frames.
+dotnet run --project src/spark/tools/pool-bench -- [owned] [type] [frames] [warmup]
 ```
 
 The build writes `dist/bustin-balls-spark.noi` beside the `.spk`: the
@@ -84,17 +92,23 @@ per bank, watchpoints, stepping, disassembly with C source lines).
 | `c/menu.c/.h` | pause menu (6 release pages) | bank 1 |
 | `c/sound.c/.h` | ten effects as `spark/music.h` streams, OPTIONS volume/enable | bank 2 |
 | `c/savegame.c/.h` | single-payload save + options persistence | fixed |
+| `c/title.c/.h` | loading-screen title (image, name, bar, bricks), ~2 s hold | bank 3 |
 | `c/tile_data_packed.c` | packed 4bpp tiles, generated | bank 2 |
+| `c/title_data_packed.c/.h` | packed title tiles/palette/map, generated | bank 3 |
 | `asm/sdcc32.s` | `__mullong`/`__divulong` in `_CODE` | fixed |
 | `asm/bsszero.s` | zero `_DATA` before core code (crt0 does not clear RAM) | fixed |
 
-Bank 0 of the cartridge = bignum/economy/levels/field_build/seek/autoplay
-+ the prestige flash; bank 1 = prestige/save + panel/menu; bank 2 =
-world_setup/level data + tiles + boot checks + sound effects; bank 3 =
-fixed code. `make lint` (`tools/check-spark-banks.sh`) ties the core
-pragmas to the SMS bank lists. Sound and the boot checks moved out of the
-fixed bank at step 5: libspark's music player alone is ~3 KB there, and
-the fixed bank has only a few hundred bytes spare.
+The cartridge has 5 banks (`BANK_COUNT := 5`): bank 0 =
+bignum/economy/levels/field_build/seek/autoplay + the prestige flash;
+bank 1 = prestige/save + panel/menu; bank 2 = world_setup/level data +
+tiles + boot checks + sound effects; bank 3 = the loading-screen title
+data and its loader; bank 4 = fixed code. `make lint`
+(`tools/check-spark-banks.sh`) ties the core pragmas to the SMS bank
+lists. Sound and the boot checks moved out of the fixed bank at step 5:
+libspark's music player alone is ~3 KB there, and the fixed bank has
+only a few hundred bytes spare (16,213 of 16,384 after step 6). Bank 1
+is at 15,695 bytes after step 6's panel changes; `_DATA` is 5,948 bytes
+at `MAX_BALLS=32`.
 
 ## Lessons that cost time (read before editing)
 
@@ -102,6 +116,21 @@ the fixed bank has only a few hundred bytes spare.
   port (`SPARK_WRITE_VRAM_DATA`). All drawing happens right after
   `spark_wait_vblank()`; CPU-only work (formatting, logic) comes after.
   Budget a few text rows a frame, not dozens.
+- **Compose in the CPU part, DMA in VBlank** (step 6). At 12 balls the
+  original in-VBlank composing (tile lookups, per-character text) fit,
+  but at 32 balls a late DMA missed the VBlank and the scheduler
+  skipped whole simulation ticks (measured with `tools/pool-bench`):
+  busy cycles looked fine while ticks advanced at half rate. Now
+  `panel_prepare` (from `panel_update`), `gfx_prepare_dirty` and
+  `gfx_prepare_balls` compose rows and the sprite shadow table during
+  the CPU section and the VBlank pass only DMAs them, ordered
+  port-writes first (title bar), DMA after.
+- **The sprite table is filled directly, not via `spark_sprite_set`**
+  (step 6): the library call plus 16-bit shifts cost ~35k cycles at 12
+  balls alone. `gfx_prepare_balls` writes the 5-byte entries from the
+  ball's bytes (cell in the high byte, top 3 bits of the low byte);
+  verified against the hardware encoding in VRAM (x-160/y-120 as nine
+  signed bits, sign in `extended`).
 - **Order the VBlank pass port writes first, DMA after.** A late DMA
   finishes at the next VBlank; a late port write is silently dropped.
   `SparkExternalRunner.Bus.DroppedVramDataWriteOutsideVBlankCount` (used
@@ -149,20 +178,49 @@ the fixed bank has only a few hundred bytes spare.
   the backdrop (black gradient), not a black tile.
 - **Known SDCC 4.6.0 miscompiles** (`docs/sdcc-bugs/`): avoid
   `uint32_t x <<= 8` on stack variables, `__critical` parameters (and
-  `__critical` generally here), and struct fields in argument
-  expressions (use locals). Read the generated asm for hot or odd code.
+  `__critical` generally here), struct fields in argument expressions
+  (use locals), and a pointer variable held across a second pointer
+  walk (bug 5: the string pointer in IY was clobbered when addressing
+  the destination pointer variable, so panel labels rendered as first
+  letter + `0x12` repeats; address the destination array directly
+  instead). Read the generated asm for hot or odd code.
+- **The headless check cannot see pixels.** Step 6's panel bug passed
+  every global assertion while the panel rendered garbage; catch
+  rendering regressions by capturing a frame (`SparkExternalRunner.
+  CaptureFrame`) or dumping tilemap bytes through the VRAM port
+  registers ($2000-$2003). The title bar also exposed two bugs the
+  check missed: `gfx_set_tile` not setting attribute bit 7 for tiles
+  256-511, and the title converter's 5-bit green expansion.
 
 ## Next steps
 
-1. **Step 6, title and polish, pool measurement.** Title screen from
-   `assets/title.png`; measure a larger real-ball pool with
-   `MAX_BALLS` (`PROJECT_CFLAGS := -DMAX_BALLS=...`), using the
-   diagnostics dump and the per-frame CPU figures; consider the DEBUG
-   menu page. Tile balls are dropped by owner decision; music, PCM
-   samples, gradient and HUD changes are not in v1.
+None for Spark v1: steps 1-6 are built and verified. The remaining
+roadmap item is the Amiga 1200 phase (`docs/phases.md`).
+
+Step 6 summary (for the record):
+
+- **Title**: the SMS loading screen ported (`src/c/title.c`, Spark bank
+  3, `BANK_COUNT` now 5 with bank 4 fixed): title image from
+  `assets/title.png` via `tools/convert_spark_title.mjs` (from the SMS
+  `title_image.c`), BUSTIN' BALLS, a 20-cell bar filling over a ~2 s
+  hold (boot checks run behind it), LOADING and two brick rows, then
+  blanked for the first draw. Verified by frame capture at several
+  points in the hold and after it.
+- **Pool**: `MAX_BALLS=32` in `src/spark/Makefile` (`PROJECT_CFLAGS`),
+  set by measurement with `tools/pool-bench` (crafted save owning N
+  balls; per-frame CPU from `SparkFrameTimingSnapshot`, ticks and
+  VBlank work-end). At 32: ~53-56% CPU average over 600-frame runs
+  (basic/split/seeking), no dropped VRAM writes; the only missed
+  frames are the 2-3 frame stage-load hitches in `econ_next_stage`,
+  present at any pool size. 48 averaged 68-72% and missed frames in
+  steady play, so 32 is the largest size with comfortable headroom.
+  Getting there took the prepare/draw split above: without it, ticks
+  were silently lost to late DMAs even at 12 balls.
+- **DEBUG menu page**: not ported. The Spark front-end still has the
+  six release pages; the decision stays open (below) but nothing
+  needs it for v1. Tile balls remain dropped by owner decision;
+  music, PCM samples, gradient and HUD changes are not in v1.
 
 ## Open decisions
 
-- Real-ball pool size: by measurement (96 sprites available; the
-  `_Static_assert(MAX_BALLS <= SPARK_SPRITE_COUNT)` guards it).
 - Whether the Spark front-end ever needs the DEBUG menu page.

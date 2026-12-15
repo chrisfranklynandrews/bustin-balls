@@ -31,11 +31,14 @@
 /* Palettes (banks) and the tile byte counts must match tile_data_packed.c.
  * Bank 0 = SMS background palette (bricks), bank 1 = SMS sprite palette
  * (balls and panel icons), bank 2 = dim text (ink grey), bank 3 = menu
- * background solid (ink black). Normal text uses the boot font's bank 15. */
+ * background solid (ink black), bank 4 = the loading-screen title image
+ * (title_data_packed.c, loaded by title.c). Normal text uses the boot
+ * font's bank 15. */
 #define GFX_PAL_BANK_FIELD  0u
 #define GFX_PAL_BANK_SPRITE 1u
 #define GFX_PAL_BANK_DIM    2u
 #define GFX_PAL_BANK_BG     3u
+#define GFX_PAL_BANK_TITLE  4u
 #define BB_BRICK_TILES_BYTES  4768u /* tiles 96..244 */
 #define BB_SPRITE_TILES_BYTES 384u  /* sprite tiles 0..11: balls, then icons */
 #define BB_BALL_SPRITE_BYTES  128u  /* the 4 ball tiles (icons: step 3, layer upload) */
@@ -59,14 +62,24 @@ uint16_t gfx_brick_tile(const Brick *b, uint8_t cx, uint8_t cy);
 /* Sprite tile (0-based) for a ball type. */
 uint8_t gfx_ball_sprite(uint8_t type);
 
-/* One frame of field drawing: a redraw sweep (1 row a frame) after a stage
+/* CPU part of field drawing: a redraw sweep (1 row a frame) after a stage
  * load, otherwise up to 6 dirty bricks, with hit-flash/debris effects.
- * Must be called in VBlank (right after spark_wait_vblank()). */
-void gfx_draw_dirty(World *w);
+ * Composes this frame's tilemap rows in RAM; call once per frame from the
+ * CPU section while the menu is closed, after the simulation. */
+void gfx_prepare_dirty(World *w);
 
-/* Balls to the shadow sprite table and on to the hardware (DMA). Call
- * after spark_wait_vblank(), alongside gfx_draw_dirty(). */
-void gfx_draw_balls(const World *w);
+/* VBlank part: DMA the rows gfx_prepare_dirty composed. Call right after
+ * spark_wait_vblank(), while the menu is closed. */
+void gfx_draw_dirty(void);
+
+/* CPU part: fill the shadow sprite table from the world's balls (and
+ * hide entries that shrunk out). Call once per frame from the CPU
+ * section while the menu is closed, after the simulation. */
+void gfx_prepare_balls(const World *w);
+
+/* VBlank part: DMA the shadow sprite table to the hardware. Call after
+ * spark_wait_vblank(), alongside gfx_draw_dirty(). */
+void gfx_draw_balls(void);
 
 /* Ask for a full field redraw sweep (the next gfx_draw_dirty starts it). */
 void gfx_request_redraw(World *w);
@@ -78,7 +91,10 @@ bool gfx_take_hit(void);
 /* True while a sweep is drawing rows (panel text shares the budget). */
 bool gfx_sweep_active(void);
 
-/* One tilemap entry on any layer (panel/menu icons). In VBlank only. */
+/* One tilemap entry on any layer (panel/menu icons). `attributes` is
+ * the palette bank byte (spark_tile_attributes); the tile's bit 8 is
+ * ORed into attribute bit 7 here, as the hardware requires for tiles
+ * 256-511. In VBlank only. */
 void gfx_set_tile(uint8_t layer, uint8_t x, uint8_t y, uint16_t tile, uint8_t attributes);
 
 /* Menu window background on the main layer over the field (solid black

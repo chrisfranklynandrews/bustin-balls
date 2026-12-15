@@ -8,6 +8,7 @@ All bugs below are wrong code generated from valid C.
 | 2 | Wrong register in `(256u + t) * 32` | ❌ miscompiled | ✅ fixed |
 | 3 | `--nmos-z80`: parameter used inside `__critical` read from an unloaded register | (not tested) | ❌ **miscompiled** (report upstream) |
 | 4 | A struct field in an argument expression replaced by a constant (`draw_balls`) | (not tested) | ❌ **miscompiled**, no small repro yet |
+| 5 | String pointer in IY clobbered by addressing a pointer variable (`prow_text`) | ❌ miscompiled | ❌ **miscompiled**, cut-down repro compiles correctly |
 
 The project now uses **4.6.0**. All workarounds stay in place.
 
@@ -46,3 +47,11 @@ The project now uses **4.6.0**. All workarounds stay in place.
 - Happens with and without the peephole optimiser (`--no-peep`) and with or without `--nmos-z80`, so it's the code generator. A cut-down copy of the loop compiles correctly; only the full `main.c` shows it.
 - Workaround: compute the coordinates into locals first (`uint8_t px = ..., py = ...;`), then call `SMS_addSprite_f(py, (px << 8) | type)`. Checked in the asm.
 - Lesson: when rewriting SMS-side code for speed, read the generated asm; the cross-check tests don't cover src/sms.
+
+## 5. A string pointer in IY clobbered by addressing a pointer variable
+- Found by: reading VRAM after a Spark panel rewrite (Phase 11 step 6) - every panel label rendered as its first letter followed by tile `0x12` repeated. The headless check's globals all passed; only pixels were wrong.
+- Source (`src/spark/src/c/panel.c`, `prow_text`): the row being composed was held in a pointer variable `s_prow`, and the loop walked a `const char *s` storing `s_prow[x * 2u] = *s++`.
+- Generated code kept `s` in IY, then used IY to read the `s_prow` variable itself (`ld iy,#_s_prow / inc iy`) and never reloaded or advanced the string pointer: iteration 2 read byte `(_s_prow + 1)` - the high byte of the row buffer's RAM address (`0x12`) - forever.
+- A cut-down copy ([iy_clobber.c](iy_clobber.c)) compiles correctly, as with bug 4; only the full panel.c shows it.
+- Workaround: address the destination array directly (`s_qdata[s_qcount][...]`, the `PROW` macro), as the menu's `rb_*` helpers already did. Checked in the asm: the string now stays in DE across the address computation.
+- Lesson: a pointer variable held across another pointer walk is a hazard pattern; check the asm for any such loop.

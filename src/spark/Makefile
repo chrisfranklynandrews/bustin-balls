@@ -7,7 +7,8 @@
 # The core in ../../src/core carries over unchanged; banked modules carry
 # guarded `#pragma codeseg BANKk` lines that only this build activates
 # (BB_SPARK_BANKED, src/core/bb_types.h): SMS banks 1/2/3 are Spark banks
-# 0/1/2, and the last bank (3) is the fixed code bank, like SMS bank 0.
+# 0/1/2, Spark bank 3 holds the loading-screen title, and the last bank
+# (4) is the fixed code bank, like SMS bank 0.
 # Per-frame code (world_step, field, ...) stays in the fixed bank.
 
 PROJECT := bustin-balls-spark
@@ -15,10 +16,14 @@ PROJECT := bustin-balls-spark
 # Override with `make ROOT=/path/to/spark-sdk` or an environment ROOT.
 ROOT ?= ../../../franklyn-spark/spark-sdk
 
-BANK_COUNT := 4
+BANK_COUNT := 5
 C_SOURCE_DIRS := src/c ../../src/core
 C_STANDARD := --std-c11
-PROJECT_CFLAGS := -DBB_SPARK_BANKED
+# Real-ball pool: 32 on Spark (12 on SMS), chosen by measurement with
+# tools/pool-bench (step 6): at 32 real balls the CPU averages ~53% of a
+# frame with no missed frames in clean runs; 48 averaged 68-72% and
+# missed frames, so 32 is the largest size with comfortable headroom.
+PROJECT_CFLAGS := -DBB_SPARK_BANKED -DMAX_BALLS=32u
 
 include $(ROOT)/templates/spark-sdcc.mk
 
