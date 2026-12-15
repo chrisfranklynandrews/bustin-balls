@@ -117,8 +117,9 @@ lint:
 	echo "lint: OK"
 	@CC=$(CC_PC) sh tools/check-banked.sh $(SMS_BANKED_HDR)
 	@sh tools/check-spark-banks.sh 0 $(SMS_BANK1_SRC) 1 $(SMS_BANK2_SRC) 2 $(SMS_BANK3_SRC)
-	@if command -v node >/dev/null 2>&1; then node tools/convert_spark_tiles.mjs --check; \
-	else echo "lint: convert_spark_tiles --check skipped (no node on PATH)"; fi
+	@if command -v node >/dev/null 2>&1; then \
+	  node tools/convert_spark_tiles.mjs --check && node tools/convert_spark_title.mjs --check; \
+	else echo "lint: convert_spark_tiles/title --check skipped (no node on PATH)"; fi
 
 # ---- PC ----------------------------------------------------------------
 PC_CORE_OBJ := $(CORE_SRC:src/core/%.c=$(BUILD)/pc/core/%.o)

@@ -9,8 +9,8 @@
  *    behind the sim, as on SMS where the SAT copy precedes simulate()).
  *  - Colour 0 is transparent: cracks and empty cells show the black
  *    gradient backdrop, which stands in for SMS palette colour 0.
- *  - No 8-sprites-per-line limit to rotate around (32 a line, pool <= 12
- *    for now), so balls are not rotated through the table.
+ *  - No 8-sprites-per-line limit to rotate around (32 a line, pool is
+ *    MAX_BALLS=32), so balls are not rotated through the table.
  */
 #include <stdint.h>
 
@@ -155,39 +155,6 @@ uint8_t gfx_ball_sprite(uint8_t type)
     return type;
 }
 
-/* One tilemap entry (field palette bank). Caller has set the VRAM address
- * when writing a run of cells (see draw_row). */
-static void put_tile(uint16_t tile)
-{
-    SPARK_WRITE_VRAM_DATA(SPARK_TILE_LOW(tile));
-    SPARK_WRITE_VRAM_DATA(spark_tile_entry_attributes(tile, GFX_PAL_BANK_FIELD, 0u));
-}
-
-/* How a brick's cells are painted (modes as in src/sms/main.c). */
-enum { PAINT_NORMAL, PAINT_FLASH, PAINT_DEBRIS0, PAINT_DEBRIS1 };
-
-static void paint_brick(const Brick *b, uint8_t mode)
-{
-    uint8_t size = b->info & BI_SIZE_MASK;
-    uint8_t bw = brick_w(size), bh = brick_h(size);
-    uint8_t i, j;
-    uint16_t tile;
-
-    for (j = 0u; j < bh; j++) {
-        /* One address set per brick row; entries are contiguous. */
-        spark_vram_set_address(SPARK_VRAM_TILEMAP_ENTRY(SPARK_MAIN_LAYER,
-                                                        (uint8_t)(GFX_FIELD_X + b->x + 0u),
-                                                        (uint8_t)(GFX_FIELD_Y + b->y + j)));
-        for (i = 0u; i < bw; i++) {
-            if (mode == PAINT_FLASH) tile = spark_gfx_flash_tile(b, i, j);
-            else if (mode == PAINT_DEBRIS0) tile = spark_gfx_debris_tile(b, i, j, 0u);
-            else if (mode == PAINT_DEBRIS1) tile = spark_gfx_debris_tile(b, i, j, 1u);
-            else tile = (b->info & BI_ALIVE) ? gfx_brick_tile(b, i, j) : TILE_BLANK;
-            put_tile(tile);
-        }
-    }
-}
-
 /*
  * Brick effects (design.md section 3), as on SMS: a live brick that changed
  * flashes white for FLASH_FRAMES; a destroyed brick shows two debris frames
@@ -198,12 +165,21 @@ static void paint_brick(const Brick *b, uint8_t mode)
 #define FX_MAX       12u
 #define FLASH_FRAMES 3u
 #define DEBRIS_LEN   4u
-/* 6 (SMS uses 8): Spark port writes cost ~145 cycles a byte, so the
-   dirty budget must share the VBlank window with the panel draw. */
+/* 6 (SMS uses 8): the dirty budget shares the frame with the panel and
+   sprite DMA. Redraw rows are composed in RAM in the CPU part
+   (gfx_prepare_dirty) and only DMA'd in VBlank (gfx_draw_dirty): doing
+   the tile lookups and per-row copies in VBlank overran the window once
+   several real balls were live, and a late DMA missed the VBlank. */
 #define DIRTY_PER_FRAME 6u
-/* 1 row a frame: sweep rows are composed in RAM and DMA'd, but the copy
-   still shares the VBlank window with the panel, menu and sprite DMA. */
-#define SWEEP_ROWS   1u
+/* Paint queue capacity in tilemap rows. One frame paints at most
+ * DIRTY_PER_FRAME bricks and a brick is at most 2 rows tall
+ * (brick_h: BRICK_LARGE), so 12 rows would exactly fit; the queue is
+ * twice that so the whole-brick guard in paint_brick never triggers
+ * today, and the assert ties the two constants together if either
+ * changes. */
+#define PAINT_Q_MAX  24u
+_Static_assert(PAINT_Q_MAX >= DIRTY_PER_FRAME * 2u,
+               "paint queue must hold a full frame of brick rows");
 
 static uint8_t s_fx_idx[FX_MAX], s_fx_time[FX_MAX];
 
@@ -222,9 +198,60 @@ static bool fx_start(uint8_t idx, uint8_t time)
     return true;
 }
 
+/* How a brick's cells are painted (modes as in src/sms/main.c). */
+enum { PAINT_NORMAL, PAINT_FLASH, PAINT_DEBRIS0, PAINT_DEBRIS1 };
+
+/* One composed tilemap row (a brick is at most 2 cells wide = 4 bytes). */
+typedef struct {
+    uint16_t addr;
+    uint8_t  len;
+    uint8_t  data[4];
+} PaintRow;
+
+static PaintRow s_paintq[PAINT_Q_MAX];
+static uint8_t s_paintn;
+
+static uint16_t paint_cell_tile(const Brick *b, uint8_t i, uint8_t j, uint8_t mode)
+{
+    if (mode == PAINT_FLASH) return spark_gfx_flash_tile(b, i, j);
+    if (mode == PAINT_DEBRIS0) return spark_gfx_debris_tile(b, i, j, 0u);
+    if (mode == PAINT_DEBRIS1) return spark_gfx_debris_tile(b, i, j, 1u);
+    return (b->info & BI_ALIVE) ? gfx_brick_tile(b, i, j) : TILE_BLANK;
+}
+
+/* Compose a brick's rows into this frame's paint queue (CPU part).
+ * Whole bricks only: if the queue cannot hold every row, paint none
+ * of them (a half-painted brick would corrupt the field until its
+ * next redraw; a skipped one is merely deferred). With the capacity
+ * assert above this cannot trigger at the current budget. */
+static void paint_brick(const Brick *b, uint8_t mode)
+{
+    uint8_t size = (uint8_t)(b->info & BI_SIZE_MASK);
+    uint8_t bw = brick_w(size), bh = brick_h(size);
+    uint8_t i, j;
+
+    if ((uint8_t)(s_paintn + bh) > PAINT_Q_MAX) return;
+    for (j = 0u; j < bh; j++) {
+        PaintRow *q;
+        uint16_t tile;
+
+        q = &s_paintq[s_paintn];
+        for (i = 0u; i < bw; i++) {
+            tile = paint_cell_tile(b, i, j, mode);
+            q->data[i * 2u] = SPARK_TILE_LOW(tile);
+            q->data[i * 2u + 1u] = spark_tile_entry_attributes(tile, GFX_PAL_BANK_FIELD, 0u);
+        }
+        q->len = (uint8_t)(bw * 2u);
+        q->addr = (uint16_t)SPARK_VRAM_TILEMAP_ENTRY(SPARK_MAIN_LAYER,
+                                                      (uint8_t)(GFX_FIELD_X + b->x),
+                                                      (uint8_t)(GFX_FIELD_Y + b->y + j));
+        s_paintn = (uint8_t)(s_paintn + 1u);
+    }
+}
+
 /* One combined per-frame paint budget covers FX repaints and dirty bricks
- * (gfx_draw_dirty): an FX expiry deferred by an exhausted budget keeps its
- * timer untouched and paints next frame. Returns bricks painted. */
+ * (gfx_prepare_dirty): an FX expiry deferred by an exhausted budget keeps
+ * its timer untouched and paints next frame. Returns bricks painted. */
 static uint8_t fx_tick(World *w, uint8_t budget)
 {
     uint8_t k = 0u;
@@ -268,10 +295,11 @@ static void draw_brick(World *w, uint8_t idx)
     }
 }
 
-/* One playfield row straight from the cell map, composed in RAM and
- * DMA'd: 48 port writes would cost ~7k cycles (145 a byte), a DMA row
- * a few hundred plus the compose loop. */
+/* One playfield row straight from the cell map, composed in RAM for the
+ * next VBlank's DMA. */
 static uint8_t s_rowbuf[GRID_W * 2u];
+static uint8_t s_sweep_draw;
+static bool s_sweep_ready;
 
 static void draw_row(World *w, uint8_t y)
 {
@@ -287,31 +315,32 @@ static void draw_row(World *w, uint8_t y)
         s_rowbuf[x * 2u] = SPARK_TILE_LOW(tile);
         s_rowbuf[x * 2u + 1u] = spark_tile_entry_attributes(tile, GFX_PAL_BANK_FIELD, 0u);
     }
-    spark_vram_copy(SPARK_VRAM_TILEMAP_ENTRY(SPARK_MAIN_LAYER, GFX_FIELD_X,
-                                             (uint8_t)(GFX_FIELD_Y + y)),
-                    s_rowbuf, 0u, (uint16_t)(GRID_W * 2u));
+    s_sweep_draw = y;
+    s_sweep_ready = true;
 }
 
 /*
  * Rows still to redraw in a sweep. A sweep starts when a full refresh is
- * requested (new stage) and redraws SWEEP_ROWS rows per frame with the
+ * requested (new stage) and redraws one row per frame with the
  * display on - no blank frames. Bricks changed during the sweep are queued
  * as normal and drawn after it.
+ *
+ * CPU part: compose this frame's rows (sweep row, or up to DIRTY_PER_FRAME
+ * FX/dirty brick repaints) into RAM. Call from the CPU section once per
+ * frame while the menu is closed, after the simulation.
  */
-void gfx_draw_dirty(World *w)
+void gfx_prepare_dirty(World *w)
 {
     uint8_t n = 0u, idx;
 
+    s_paintn = 0u;
     if (w->field.redraw_all) {
         field_dirty_reset(&w->field); /* also clears redraw_all */
         s_sweep_row = 0u;
         s_nfx = 0u; /* the sweep draws every brick as it is */
     }
     if (s_sweep_row < GRID_H) {
-        while (n < SWEEP_ROWS && s_sweep_row < GRID_H) {
-            draw_row(w, s_sweep_row++);
-            n = (uint8_t)(n + 1u);
-        }
+        draw_row(w, s_sweep_row++);
         return;
     }
     n = fx_tick(w, DIRTY_PER_FRAME);
@@ -319,6 +348,25 @@ void gfx_draw_dirty(World *w)
         draw_brick(w, idx);
         n = (uint8_t)(n + 1u);
     }
+}
+
+/* VBlank part: DMA the rows gfx_prepare_dirty composed. Call right after
+ * spark_wait_vblank(), while the menu is closed. */
+void gfx_draw_dirty(void)
+{
+    uint8_t i;
+
+    if (s_sweep_ready) {
+        spark_vram_copy(SPARK_VRAM_TILEMAP_ENTRY(SPARK_MAIN_LAYER, GFX_FIELD_X,
+                                                 (uint8_t)(GFX_FIELD_Y + s_sweep_draw)),
+                        s_rowbuf, 0u, (uint16_t)(GRID_W * 2u));
+        s_sweep_ready = false;
+    }
+    for (i = 0u; i < s_paintn; i++) {
+        spark_vram_copy((uint32_t)s_paintq[i].addr, s_paintq[i].data, 0u,
+                        s_paintq[i].len);
+    }
+    s_paintn = 0u;
 }
 
 /* Ball centre (units: 256 a cell, 32 a pixel) to screen pixel of its
@@ -335,8 +383,22 @@ _Static_assert(MAX_BALLS <= SPARK_SPRITE_COUNT,
  * rebuilt and DMA'd each frame (the rest keep their hidden state from
  * the boot-time spark_sprites_hide). */
 static uint8_t s_uploaded;
+static uint8_t s_upload_count;
 
-void gfx_draw_balls(const World *w)
+/*
+ * CPU part: fill the shadow sprite entries directly instead of calling
+ * spark_sprite_set() and shifting 16-bit positions. Doing it in VBlank
+ * cost ~35k cycles in the VBlank window at a dozen balls (measured with
+ * tools/pool-bench), leaving no room for the panel/field draws; the CPU
+ * part has plenty of time and VBlank only DMAs the table.
+ *
+ * Ball positions are cells*256 + fraction in 0..23; the pixel is field
+ * origin + (pos >> 5) - 2, 0..221 on screen. The hardware encodes
+ * x-160 / y-120 as nine signed bits: low byte in the entry, sign bit
+ * in `extended`. Tile is gfx_ball_sprite(type), 0..3, 8x8, palette
+ * bank 1, band 0.
+ */
+void gfx_prepare_balls(const World *w)
 {
     uint8_t i;
     uint8_t n = w->nballs;
@@ -345,20 +407,34 @@ void gfx_draw_balls(const World *w)
     if (n > SPARK_SPRITE_COUNT) n = SPARK_SPRITE_COUNT;
     count = (n > s_uploaded) ? n : s_uploaded; /* s_uploaded: last frame's true count */
 
-
     for (i = 0u; i < n; i++) {
         const Ball *b = &w->balls[i];
-        /* Locals, not expressions in the call (docs/sdcc-bugs #4). */
-        int16_t px = (int16_t)((int16_t)(GFX_FIELD_X * 8u) + (int16_t)(b->x >> 5) - 2);
-        int16_t py = (int16_t)((int16_t)(GFX_FIELD_Y * 8u) + (int16_t)(b->y >> 5) - 2);
-        spark_sprite_set(&s_sprites[i], px, py, gfx_ball_sprite(b->type),
-                         spark_sprite_attributes(GFX_PAL_BANK_SPRITE, SPRITE_ATTR_SIZE_8X8),
-                         0u);
+        /* Positions stay inside the field (0..23 cells), so the
+         * unsigned shift is the pixel offset within the cell grid. */
+        uint16_t ux = (uint16_t)b->x;
+        uint16_t uy = (uint16_t)b->y;
+        uint8_t px = (uint8_t)((GFX_FIELD_X * 8u - 2u) + (ux >> 5));
+        uint8_t py = (uint8_t)((GFX_FIELD_Y * 8u - 2u) + (uy >> 5));
+        spark_sprite_t *s = &s_sprites[i];
+
+        s->y_low = (uint8_t)(py - 120u);
+        s->tile_low = gfx_ball_sprite(b->type);
+        s->attributes = spark_sprite_attributes(GFX_PAL_BANK_SPRITE, SPRITE_ATTR_SIZE_8X8);
+        s->x_low = (uint8_t)(px - 160u);
+        s->extended = (uint8_t)((px < 160u ? SPRITE_EXT_X_HIGH : 0u) |
+                                (py < 120u ? SPRITE_EXT_Y_HIGH : 0u));
     }
     for (; i < count; i++)
         spark_sprite_hide(&s_sprites[i]);
-    spark_sprites_upload(s_sprites, 0u, count);
+    s_upload_count = count;
     s_uploaded = n; /* settled: the shrunk range was hidden by this upload */
+}
+
+/* VBlank part: one DMA transfer of the shadow entries (a few hundred
+ * cycles even at a full pool). */
+void gfx_draw_balls(void)
+{
+    spark_sprites_upload(s_sprites, 0u, s_upload_count);
 }
 
 bool gfx_take_hit(void)
@@ -383,7 +459,9 @@ void gfx_set_tile(uint8_t layer, uint8_t x, uint8_t y, uint16_t tile, uint8_t at
 {
     spark_vram_set_address(SPARK_VRAM_TILEMAP_ENTRY(layer, x, y));
     SPARK_WRITE_VRAM_DATA(SPARK_TILE_LOW(tile));
-    SPARK_WRITE_VRAM_DATA(attributes);
+    /* Tile index bit 8 lives in attribute bit 7; spark_tile_attributes
+     * leaves it clear, so OR it in here (tiles 256-511). */
+    SPARK_WRITE_VRAM_DATA((uint8_t)(attributes | (((uint16_t)(tile) >> 1) & TILE_ATTR_TILE_HIGH)));
 }
 
 void gfx_menu_bg(void)
@@ -404,4 +482,5 @@ void gfx_hide_balls(void)
         spark_sprite_hide(&s_sprites[i]);
     spark_sprites_upload(s_sprites, 0u, SPARK_SPRITE_COUNT);
     s_uploaded = 0u;
+    s_upload_count = 0u;
 }

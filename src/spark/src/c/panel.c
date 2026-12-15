@@ -86,6 +86,10 @@ static void queue_row(uint8_t r)
     hud_dirty |= ROWBIT(r);
 }
 
+/* Composes this frame's panel rows in RAM (CPU part, called by
+   panel_update); panel_draw only DMAs them in VBlank. */
+static void panel_prepare(void);
+
 void panel_init(void) __banked
 {
     uint8_t t;
@@ -177,6 +181,7 @@ void panel_update(bool force) __banked
             queue_row(ROW_PRICE);
         }
     }
+    panel_prepare();
 }
 
 void panel_reset(void) __banked
@@ -230,19 +235,85 @@ static const BigNum *shop_price(uint8_t *state)
     return &run.upg_price[sel_type][kind];
 }
 
-static void draw_shop(void)
+/* Panel rows are composed in RAM during the CPU part (panel_prepare, called
+ * from panel_update) and only DMA'd in VBlank (panel_draw): per-character
+ * port writes (~430 cycles a character, ~145 a byte at the port) and even
+ * composing loops in VBlank ate the window once several real balls were
+ * live, which made a late DMA miss the VBlank and skip a frame. */
+#define PANEL_ROWS_PER_FRAME 2u
+#define PROW_QUEUE 2u
+
+static uint8_t s_qdata[PROW_QUEUE][PW * 2u];
+static uint8_t s_qrow[PROW_QUEUE];
+static uint8_t s_qcount;
+
+/* The row being composed is s_qdata[s_qcount], addressed directly (as the
+ * menu's rb_* helpers address their static row buffer): holding it in a
+ * pointer variable while prow_text walks a string miscompiles on SDCC
+ * 4.6.0 - the string pointer lives in IY and addressing the pointer
+ * variable clobbers it, so every character after the first reads the
+ * pointer's high byte (docs/sdcc-bugs/ "IY pointer clobber"). */
+#define PROW s_qdata[s_qcount]
+
+static void prow_clear(void)
 {
-    static const char *const status[5] = { "", "LOCKED", "FULL", "MAX", "NONE" };
-    char buf[PW + 1u];
-    uint8_t t, i;
-
-    for (t = 0u; t < BALL_TYPES; t++) {
-        uint16_t icon = (uint16_t)(TILE_ICON_BASE_SPRK + t * 2u + (t == sel_type ? 1u : 0u));
-        gfx_set_tile(SPARK_LAYER_FOREGROUND, PX, (uint8_t)(PY + ROW_TYPES + t), icon,
-                     spark_tile_entry_attributes(icon, GFX_PAL_BANK_SPRITE, 0u));
+    uint8_t i;
+    uint8_t attr = (uint8_t)SPARK_TEXT_ATTRIBUTES;
+    for (i = 0u; i < PW; i++) {
+        PROW[i * 2u] = 32u; /* space */
+        PROW[i * 2u + 1u] = attr;
     }
+}
 
-    /* action row: "<BALL+    >", "<SPD 14   >" (level right-aligned) */
+static void prow_text(uint8_t x, const char *s, uint8_t style)
+{
+    uint8_t attr = text_style_attr(style);
+    while (*s && x < PW) {
+        PROW[x * 2u] = (uint8_t)*s++;
+        PROW[x * 2u + 1u] = attr;
+        x = (uint8_t)(x + 1u);
+    }
+}
+
+static void prow_right(uint8_t x, uint8_t width, const char *s, uint8_t style)
+{
+    uint8_t n = 0;
+    while (s[n]) n++;
+    if (n > width) {
+        s += (uint8_t)(n - width);
+        n = width;
+    }
+    prow_text((uint8_t)(x + width - n), s, style);
+}
+
+static void prow_flush(uint8_t r)
+{
+    s_qrow[s_qcount] = r;
+    s_qcount = (uint8_t)(s_qcount + 1u);
+}
+
+/* A ball-type row: icon (corner marks when selected), name and owned
+   count, composed whole so a label or count redraw keeps the icon. */
+static void compose_type_row(uint8_t t, uint8_t r)
+{
+    uint16_t icon = (uint16_t)(TILE_ICON_BASE_SPRK + t * 2u + (t == sel_type ? 1u : 0u));
+    bool unlocked = (run.mods.unlocked & (uint8_t)(1u << t)) != 0u;
+
+
+    prow_clear();
+    PROW[0] = SPARK_TILE_LOW(icon);
+    PROW[1] = spark_tile_entry_attributes(icon, GFX_PAL_BANK_SPRITE, 0u);
+    prow_text(1u, bb_type_name[t], TEXT_NORMAL);
+    prow_right(7u, 5u, row_owned[t], unlocked ? TEXT_NORMAL : TEXT_DIM);
+    prow_flush(r);
+}
+
+static void compose_action_row(void)
+{
+    char buf[PW + 1u];
+    uint8_t i;
+
+    /* "<BALL+    >", "<SPD 14   >" (level right-aligned) */
     for (i = 0u; i < PW; i++) buf[i] = ' ';
     buf[0] = '<';
     buf[PW - 1u] = '>';
@@ -253,79 +324,111 @@ static void draw_shop(void)
         for (i = 0u; i < n; i++) buf[(PW - 1u) - n + i] = lv[i];
     }
     buf[PW] = '\0';
-    text_at(PX, (uint8_t)(PY + ROW_ACTION), buf, TEXT_NORMAL);
+
+    prow_clear();
+    prow_text(0u, buf, TEXT_NORMAL);
+    prow_flush(ROW_ACTION);
+}
+
+static void compose_price_row(void)
+{
+    static const char *const status[5] = { "", "LOCKED", "FULL", "MAX", "NONE" };
 
     /* price_str/state/afford were formatted in panel_update (CPU work). */
+
+    prow_clear();
     if (price_state == PS_REFUND) {
         /* "+" in front so a refund can't be mistaken for a price */
-        text_right(PX, (uint8_t)(PY + ROW_PRICE), PW, price_str, TEXT_NORMAL);
+        prow_right(0u, PW, price_str, TEXT_NORMAL);
     } else if (price_state == PS_PRICE) {
-        text_right(PX, (uint8_t)(PY + ROW_PRICE), PW, price_str, price_afford ? TEXT_NORMAL : TEXT_DIM);
+        prow_right(0u, PW, price_str, price_afford ? TEXT_NORMAL : TEXT_DIM);
     } else {
-        text_right(PX, (uint8_t)(PY + ROW_PRICE), PW, status[price_state], TEXT_DIM);
+        prow_right(0u, PW, status[price_state], TEXT_DIM);
     }
+    prow_flush(ROW_PRICE);
+}
 
+static void compose_bulk_row(void)
+{
     if (bulk_sel > run.mods.bulk) bulk_sel = run.mods.bulk;
-    if (sel_act == ACT_SELL) text_right(PX, (uint8_t)(PY + ROW_BULK), PW, "SELL x1", TEXT_NORMAL);
-    else if (run.mods.bulk) text_right(PX, (uint8_t)(PY + ROW_BULK), PW, bulk_name[bulk_sel], TEXT_NORMAL);
-    else spark_tilemap_fill(SPARK_LAYER_FOREGROUND, PX, (uint8_t)(PY + ROW_BULK), PW, 1u,
-                            32u, SPARK_TEXT_ATTRIBUTES);
-    shop_dirty = false;
+
+    prow_clear();
+    if (sel_act == ACT_SELL) prow_right(0u, PW, "SELL x1", TEXT_NORMAL);
+    else if (run.mods.bulk) prow_right(0u, PW, bulk_name[bulk_sel], TEXT_NORMAL);
+    prow_flush(ROW_BULK);
 }
 
-/* VBlank text budget: spark_text_print costs ~430 cycles a character and
-   the window is 52,529 cycles shared with the field draw (a full panel
-   row is 12 characters ≈ 5k cycles, a sweep row ≈ 10k), so panel text
-   is capped at a couple of rows a frame (the shop counts as the whole
-   budget). */
-#define PANEL_ROWS_PER_FRAME 2u
-
-static void draw_label_row(uint8_t r)
+static void compose_label_row(uint8_t r)
 {
+
+    prow_clear();
     switch (r) {
-    case 0u: text_at(PX, PY, "CASH", TEXT_NORMAL); break;
-    case 3u: text_at(PX, (uint8_t)(PY + 3u), "STAGE", TEXT_NORMAL); break;
-    case 6u: text_at(PX, (uint8_t)(PY + 6u), "PP", TEXT_NORMAL); break;
-    case 8u: text_at(PX, (uint8_t)(PY + 8u), "DIA", TEXT_NORMAL); break;
-    case 11u: text_at(PX, (uint8_t)(PY + 11u), "BALLS", TEXT_NORMAL); break;
-    default:
-        text_at((uint8_t)(PX + 1u), (uint8_t)(PY + r),
-                bb_type_name[(uint8_t)(r - ROW_TYPES)], TEXT_NORMAL);
-        break;
+    case 0u: prow_text(0u, "CASH", TEXT_NORMAL); break;
+    case 3u: prow_text(0u, "STAGE", TEXT_NORMAL); break;
+    case 6u: prow_text(0u, "PP", TEXT_NORMAL); break;
+    case 8u: prow_text(0u, "DIA", TEXT_NORMAL); break;
+    case 11u: prow_text(0u, "BALLS", TEXT_NORMAL); break;
+    default: break;
     }
+    prow_flush(r);
 }
 
-static void draw_hud_rows(uint8_t max_rows)
+static void panel_prepare(void)
 {
-    static const uint8_t label_rows[9] = { 0u, 3u, 6u, 8u, 11u, 14u, 15u, 16u, 17u };
-    uint8_t used = 0u;
+    static const uint8_t label_rows[5] = { 0u, 3u, 6u, 8u, 11u };
+    uint8_t max_rows, used = 0u;
     uint8_t t, i;
 
-    if (used < max_rows && (hud_dirty & ROWBIT(1u))) { text_right(PX, (uint8_t)(PY + 1u), PW, row_cash, TEXT_NORMAL); hud_dirty &= ~ROWBIT(1u); used++; }
-    if (used < max_rows && (hud_dirty & ROWBIT(4u))) { text_right(PX, (uint8_t)(PY + 4u), PW, row_stage, TEXT_NORMAL); hud_dirty &= ~ROWBIT(4u); used++; }
-    if (used < max_rows && (hud_dirty & ROWBIT(7u))) { text_right(PX, (uint8_t)(PY + 7u), PW, row_pp, TEXT_NORMAL); hud_dirty &= ~ROWBIT(7u); used++; }
-    if (used < max_rows && (hud_dirty & ROWBIT(9u))) { text_right(PX, (uint8_t)(PY + 9u), PW, row_dia, TEXT_NORMAL); hud_dirty &= ~ROWBIT(9u); used++; }
-    if (used < max_rows && (hud_dirty & ROWBIT(12u))) { text_right(PX, (uint8_t)(PY + 12u), PW, row_total, TEXT_NORMAL); hud_dirty &= ~ROWBIT(12u); used++; }
-    for (t = 0u; t < BALL_TYPES; t++) {
-        uint8_t r = (uint8_t)(ROW_TYPES + t);
-        if (used < max_rows && (hud_dirty & ROWBIT(r))) {
-            bool unlocked = (run.mods.unlocked & (uint8_t)(1u << t)) != 0u;
-            text_right((uint8_t)(PX + 7u), (uint8_t)(PY + r), 5u, row_owned[t], unlocked ? TEXT_NORMAL : TEXT_DIM);
-            hud_dirty &= ~ROWBIT(r);
-            used++;
-        }
+    if (shop_dirty && !pending) {
+        /* Spread the whole shop redraw over the normal row budget. */
+        shop_dirty = false;
+        hud_dirty |= ROWBIT(ROW_ACTION) | ROWBIT(ROW_BULK) | ROWBIT(ROW_PRICE);
+        for (t = 0u; t < BALL_TYPES; t++)
+            hud_dirty |= ROWBIT((uint8_t)(ROW_TYPES + t));
     }
+    if (s_qcount >= PROW_QUEUE) return;
+    max_rows = gfx_sweep_active() ? 1u : PANEL_ROWS_PER_FRAME;
+    if (max_rows > (uint8_t)(PROW_QUEUE - s_qcount))
+        max_rows = (uint8_t)(PROW_QUEUE - s_qcount);
+
+    if (used < max_rows && (hud_dirty & ROWBIT(1u))) { prow_clear(); prow_right(0u, PW, row_cash, TEXT_NORMAL); prow_flush(1u); hud_dirty &= ~ROWBIT(1u); used++; }
+    if (used < max_rows && (hud_dirty & ROWBIT(4u))) { prow_clear(); prow_right(0u, PW, row_stage, TEXT_NORMAL); prow_flush(4u); hud_dirty &= ~ROWBIT(4u); used++; }
+    if (used < max_rows && (hud_dirty & ROWBIT(7u))) { prow_clear(); prow_right(0u, PW, row_pp, TEXT_NORMAL); prow_flush(7u); hud_dirty &= ~ROWBIT(7u); used++; }
+    if (used < max_rows && (hud_dirty & ROWBIT(9u))) { prow_clear(); prow_right(0u, PW, row_dia, TEXT_NORMAL); prow_flush(9u); hud_dirty &= ~ROWBIT(9u); used++; }
+    if (used < max_rows && (hud_dirty & ROWBIT(12u))) { prow_clear(); prow_right(0u, PW, row_total, TEXT_NORMAL); prow_flush(12u); hud_dirty &= ~ROWBIT(12u); used++; }
+    /* The shop's price/action/bulk rows go before the type rows: on a
+     * selection change the type rows carry the new cursor, and drawing
+     * them first left the old price/action beside it for a couple of
+     * frames (at 2 rows a frame, the four type rows went first). */
     if (used < max_rows && (hud_dirty & ROWBIT(ROW_PRICE))) {
-        /* affordability flip only (draw_shop owns the price text otherwise) */
-        if (price_state == PS_PRICE)
-            text_right(PX, (uint8_t)(PY + ROW_PRICE), PW, price_str, price_afford ? TEXT_NORMAL : TEXT_DIM);
+        compose_price_row();
         hud_dirty &= ~ROWBIT(ROW_PRICE);
         used++;
     }
-    for (i = 0u; i < 9u && used < max_rows; i++) {
+    if (used < max_rows && (hud_dirty & ROWBIT(ROW_ACTION))) {
+        compose_action_row();
+        hud_dirty &= ~ROWBIT(ROW_ACTION);
+        used++;
+    }
+    if (used < max_rows && (hud_dirty & ROWBIT(ROW_BULK))) {
+        compose_bulk_row();
+        hud_dirty &= ~ROWBIT(ROW_BULK);
+        used++;
+    }
+    for (t = 0u; t < BALL_TYPES; t++) {
+        uint8_t r = (uint8_t)(ROW_TYPES + t);
+        uint32_t bit = ROWBIT(r);
+        if (used < max_rows && ((hud_dirty | label_dirty) & bit)) {
+            compose_type_row(t, r);
+            hud_dirty &= ~bit;
+            label_dirty &= ~bit;
+            used++;
+        }
+    }
+    for (i = 0u; i < 5u && used < max_rows; i++) {
         uint8_t r = label_rows[i];
         if (label_dirty & ROWBIT(r)) {
-            draw_label_row(r);
+            compose_label_row(r);
             label_dirty &= ~ROWBIT(r);
             used++;
         }
@@ -334,13 +437,13 @@ static void draw_hud_rows(uint8_t max_rows)
 
 void panel_draw(void) __banked
 {
-    if (shop_dirty && !pending) {
-        draw_shop(); /* icons + three text rows: this frame's budget */
-        return;
+    uint8_t i;
+
+    for (i = 0u; i < s_qcount; i++) {
+        spark_vram_copy(SPARK_VRAM_TILEMAP_ENTRY(SPARK_LAYER_FOREGROUND, PX, (uint8_t)(PY + s_qrow[i])),
+                        s_qdata[i], 0u, (uint16_t)(PW * 2u));
     }
-    /* While the field sweep is drawing a row each frame, one panel row
-       is enough to stay inside the VBlank window together. */
-    draw_hud_rows(gfx_sweep_active() ? 1u : PANEL_ROWS_PER_FRAME);
+    s_qcount = 0u;
 }
 
 static bool buy_one(void)

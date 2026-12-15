@@ -24,9 +24,10 @@
  *
  * The Spark build defines BB_SPARK_BANKED instead (src/spark/Makefile): the
  * same modules are banked there too, by guarded `#pragma codeseg BANKk` in
- * each banked .c file. Spark's fixed bank is the last one (bank 3 of 4) and
- * plays the role of SMS bank 0; the switchable modules move SMS 1/2/3 ->
- * Spark 0/1/2. `make lint` (tools/check-spark-banks.sh) ties the pragmas to
+ * each banked .c file. Spark's fixed bank is the last one (bank 4 of 5;
+ * bank 3 holds the loading-screen title) and plays the role of SMS
+ * bank 0; the switchable modules move SMS 1/2/3 -> Spark 0/1/2.
+ * `make lint` (tools/check-spark-banks.sh) ties the pragmas to
  * the SMS bank lists in the Makefile.
  */
 #if defined(BB_SMS_BANKED) || defined(BB_SPARK_BANKED)

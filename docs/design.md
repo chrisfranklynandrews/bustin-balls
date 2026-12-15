@@ -433,7 +433,7 @@ bool game_upgrade(GameState *g, BallTypeId t, UpgradeKind k);
 void game_prestige(GameState *g);
 ```
 
-### Spark port — in progress (steps 1–5 built; title and polish next)
+### Spark port — built (steps 1–6; v1 feature-complete)
 
 A Spark front-end lives in `src/spark/` beside `src/sms/`, built with the Spark SDK's `spark-sdcc.mk` from the sibling franklyn-spark checkout (`src/spark/Makefile`, `src/spark/README.md`). Same SDCC 4.6.0 and calling convention; `src/core` carries over unchanged except banking: banked modules carry guarded `#pragma codeseg BANKk` lines active only under `-DBB_SPARK_BANKED` (SMS banks 1/2/3 are Spark banks 0/1/2; the last bank is the fixed bank on Spark, bank 0 on SMS — see `src/core/bb_types.h`). SDCC's 32-bit helpers land in `_HOME`, which Spark's crt0 does not copy to RAM, so `src/spark/src/asm/sdcc32.s` provides `__mullong`/`__divulong` in the fixed bank.
 
@@ -449,7 +449,10 @@ Step 4 (built and verified): saves on Spark's save service (`src/spark/src/c/sav
 
 Step 5 (built and verified): sound effects via `spark/music.h` (`src/spark/src/c/sound.c`) — the ten SMS effects written as byte streams on the same channel layout and priorities. SMS volume decay becomes instrument fade (one extra level because the player fades on the note's first frame); PSG periods become equal-tempered notes (`spark_note`); the hit/buy/sell period slides become frequency-value slides; the brick-break burst uses Spark noise preset 5 (6 kHz steps). OPTIONS sound on/off and LOW/MED/HIGH map to the Flair master volume (0/4/8/15) and are synced every frame, so menu changes take effect immediately and disabling stops playing effects. `sound_init()` resets the SDK player before the options load (crt0 does not clear RAM) and `sound_update()` runs once a frame. libspark's music player adds ~3 KB to the fixed bank, which no longer fit: the step-1 boot checks and the sound module moved to Spark bank 2 and the prestige flash to bank 0 (`bootchecks.c`, `#pragma codeseg`), leaving fixed `_CODE` at 16,271 of 16,384 bytes. Verified by `make -j8 test`, `make -j8 sms`, `make spark` and the headless check (zero dropped VRAM writes).
 
-Next: step 6, title and polish, then the real-ball pool measurement. `src/spark/HANDOVER.md` has the full handover.
+Step 6 (built and verified): the loading-screen title (`src/spark/src/c/title.c`, Spark bank 3; the cartridge grew to 5 banks with bank 4 fixed) — the `assets/title.png` image converted by `tools/convert_spark_title.mjs` from the SMS `title_image.c` to packed tiles, an RGB565 palette (palette bank 4) and a Spark
+tilemap, with BUSTIN' BALLS, a 20-cell loading bar, LOADING and two
+brick rows, held for about two seconds while the boot checks run
+behind it, then blanked for the first draw, as on SMS. And the real-ball pool: **32** (`MAX_BALLS` in `src/spark/Makefile`), set by measurement with `tools/pool-bench` (a crafted save owning N balls; per-frame CPU from `SparkFrameTimingSnapshot`). At 32 real balls CPU averages ~53–56% of a frame with no lost ticks over 600-frame runs; 48 averaged 68–72% and missed frames, so 32 is the largest size with comfortable headroom. Reaching it took a drawing restructure: field/panel rows and the sprite shadow table are composed in RAM in the CPU section (`gfx_prepare_*`, `panel_prepare`) and only DMA'd in VBlank — composing inside VBlank made late DMAs miss the window and silently cost simulation ticks even at 12 balls. The sprite entries are filled directly instead of via `spark_sprite_set`. One rewrite hit a new SDCC miscompile (`docs/sdcc-bugs/` #5, a string pointer in IY clobbered when addressing a pointer variable — panel labels rendered as garbage while every headless global still passed; fixed by addressing the row queue directly). There is still no DEBUG menu page on Spark. `src/spark/HANDOVER.md` has the full handover. Next is the Amiga 1200 phase.
 
 ---
 

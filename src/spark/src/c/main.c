@@ -41,6 +41,7 @@
 #include "savegame.h"
 #include "sound.h"
 #include "flash.h"
+#include "title.h"
 #include "world.h"
 
 /* bsszero.s: zero _DATA before any core code runs (crt0 does not clear
@@ -215,6 +216,7 @@ void main(void)
        SMS: a valid save restores meta/run/world, otherwise a new game
        starts at stage 1. */
     gfx_init();
+    title_init();                 /* loading screen; boot checks run behind it */
     sound_init();
     boot_checks();
     options_load();
@@ -223,6 +225,7 @@ void main(void)
     meta_init(&meta);
     loaded = savegame_load();
     if (loaded == SG_NONE) meta_start_run(&meta, &run, &w);
+    title_hold();                 /* finish the ~2 s hold, then blank it */
     gfx_request_redraw(&w);
     panel_init();
     if (loaded == SG_BETWEEN) menu_open_between();
@@ -234,16 +237,18 @@ void main(void)
 
         spark_wait_vblank();
         if (flash_active) flash_frame();
-        /* VBlank part, port-write work first: the panel's text writes are
-           lost if VBlank ends early, while the DMA work after them (menu
-           rows, field rows, sprites) just completes at the next VBlank.
+        /* VBlank part, port-write work first, then DMA (step 6): the
+           flash's palette writes are lost if VBlank ends early, while
+           the DMA after them (panel/menu/field rows, sprites) just
+           completes at the next VBlank. Rows and sprites were composed
+           in RAM in the CPU section below; VBlank only transfers them.
            The menu window covers columns 0-22 only, so the panel shows
            beside it; the field and balls draw only when it is closed. */
         panel_draw();
         menu_draw();
         if (!menu_is_open()) {
-            gfx_draw_dirty(&w);
-            gfx_draw_balls(&w);
+            gfx_draw_dirty();
+            gfx_draw_balls();
         }
 
         /* Input edges against our own last read (as on SMS: the latched
@@ -287,9 +292,15 @@ void main(void)
                 savegame_write(false);
             }
         }
+        /* Prepare the next frame's drawing in RAM (CPU part): field tilemap
+           rows and the shadow sprite table; VBlank only DMAs them. */
+        if (!menu_is_open()) {
+            gfx_prepare_dirty(&w);
+            gfx_prepare_balls(&w);
+        }
         if (s_stage_cleared) sound_play(SFX_STAGE);
         s_stage_cleared = false;
-        if (gfx_take_hit()) sound_play(SFX_HIT); /* coalesced from VBlank draws */
+        if (gfx_take_hit()) sound_play(SFX_HIT); /* coalesced from the prepare above */
         sound_update();
         savegame_frame(!ticked);
 

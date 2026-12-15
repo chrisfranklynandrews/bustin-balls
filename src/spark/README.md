@@ -48,12 +48,14 @@ any failure, so a runner gating on it cannot mistake a failed golden
 for success). The checks take about 26 frames of compute before the
 game starts (the display shows the black gradient meanwhile).
 
-Banks: bank 0 = bignum/economy/levels/field_build/seek/autoplay +
-the prestige flash, bank 1 = prestige/save + panel/menu (front-end),
-bank 2 = world_setup/level data + `tile_data_packed.c` (the brick/ball
-tile bytes) + the boot self-checks and the sound effects, bank 3 (fixed)
-= world/field/rng/core + this front-end's loop and text. Per-frame field
-code stays fixed-bank, as on SMS. `make lint`
+Banks (cartridge bank count is 5, so bank 4 is the fixed bank): bank 0 =
+bignum/economy/levels/field_build/seek/autoplay + the prestige flash,
+bank 1 = prestige/save + panel/menu (front-end), bank 2 =
+world_setup/level data + `tile_data_packed.c` (the brick/ball tile
+bytes) + the boot self-checks and the sound effects, bank 3 = the
+loading-screen title (`title_data_packed.c` + `title.c`, step 6),
+bank 4 (fixed) = world/field/rng/core + this front-end's loop and text.
+Per-frame field code stays fixed-bank, as on SMS. `make lint`
 (`tools/check-spark-banks.sh`) ties the core modules' pragmas to the SMS
 bank lists in the root Makefile (the front-end's own pragmas are not
 checked by it).
@@ -177,9 +179,10 @@ short release so key-off does not click. SMS PSG periods become
 equal-tempered notes (`spark_note`); the period slides on hit/buy/sell
 become equivalent frequency-value slides. The brick-break burst (white
 noise, rate 1 of 4) uses Spark's closest noise preset, note 5 (6 kHz
-steps). Hits are coalesced in the VBlank draw and posted once a frame
-from the CPU section; break/cash/diamond come from the simulation
-counters, as in `src/sms/main.c`, so no kill is missed.
+steps). Hits are coalesced when the next frame's field rows are
+prepared (step 6 moved that composing to the CPU section) and posted
+once a frame from the CPU section; break/cash/diamond come from the
+simulation counters, as in `src/sms/main.c`, so no kill is missed.
 
 OPTIONS still owns `sound_enabled` and `sound_volume`: disabling stops
 the player and takes the master volume to 0; LOW/MED/HIGH map to linear
@@ -195,4 +198,47 @@ fixed bank, which otherwise would not fit. The headless check still
 passes (boot goldens, all scripted menu/save cases, zero dropped VRAM
 writes); sound writes no VRAM.
 
-Where things stand and what to do next: [`HANDOVER.md`](HANDOVER.md).
+## Step 6: loading-screen title and the real-ball pool
+
+The boot sequence now opens on the SMS loading screen: `src/c/title.c`
+(Spark bank 3, next to its data) draws the title image from
+`assets/title.png` (converted by `tools/convert_spark_title.mjs` from
+the SMS `title_image.c` into packed Spark tiles, an RGB565 palette in
+palette bank 4 and a Spark tilemap), `BUSTIN' BALLS`, a 20-cell loading bar,
+`LOADING` and two rows of fresh bricks, as on SMS. The boot self-checks
+run behind it (~26 frames), then `title_hold()` keeps the screen up and
+fills the bar for a total of about two seconds before blanking it for
+the game's first draw. There is still no "press start" and no DEBUG
+menu page.
+
+The real-ball pool is **32** (`-DMAX_BALLS=32u` in `PROJECT_CFLAGS`, the
+`_Static_assert` against `SPARK_SPRITE_COUNT` guards the sprite table),
+chosen by measurement with `tools/pool-bench/`, which boots a crafted
+save owning a chosen number of balls of one type and reports the
+cartridge's own per-frame CPU (`SparkFrameTimingSnapshot`: cycles run
+rather than halted), ticks advanced and how far into VBlank the DMA
+work ran. At 32 real balls it averages ~53-56% of a frame over
+600-frame runs (basic, split and seeking) with no dropped VRAM writes
+and no lost ticks; the only missed frames are the 2-3 frame stage-load
+hitches in `econ_next_stage`, present at any pool size. 48 averaged
+68-72% and missed frames in steady play, so 32 is the largest size with
+comfortable headroom (the brief's 48-90 guess did not survive contact
+with the simulation cost).
+
+Making 32 (or even 12) balls work took a drawing restructure: the
+field rows, panel rows and sprite shadow table are now **composed in
+RAM during the CPU section** (`gfx_prepare_dirty`, `gfx_prepare_balls`,
+`panel_prepare`) and only DMA'd in VBlank (`gfx_draw_dirty`,
+`gfx_draw_balls`, `panel_draw`), instead of composing inside the
+VBlank window. Before, a late DMA missed the VBlank and the scheduler
+silently skipped simulation ticks at high ball counts — busy cycles
+looked healthy while the game ran at half speed. The sprite entries
+are also filled directly instead of through `spark_sprite_set` (~35k
+cycles at 12 balls). One rewrite fell foul of an SDCC miscompile
+(`docs/sdcc-bugs/` #5): a string pointer held in IY while storing
+through a pointer variable rendered panel labels as first letter plus
+garbage; the panel now addresses its row queue directly, as the menu
+rows always did. Fixed bank is 16,213 of 16,384 bytes after step 6.
+
+Where things stand: [`HANDOVER.md`](HANDOVER.md) (the Spark port is
+feature-complete for v1; the Amiga phase is next in the roadmap).
