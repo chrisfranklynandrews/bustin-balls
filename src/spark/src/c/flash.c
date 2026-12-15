@@ -54,15 +54,21 @@ void flash_start(void) __banked
     flash_active = true;
 }
 
+/* Banks that make up the visible game. Bank 3 is only the opaque
+   menu-background black, an implementation detail of the Spark port;
+   brightening it would flash the menu window itself. Bank 15 (text) is
+   left alone, as on SMS, where only the two game palettes flashed. */
+static const uint8_t flash_banks[] = { 0u, 1u, 2u, GFX_PAL_BANK_ICON };
+
 void flash_frame(void) __banked
 {
     uint8_t k;
-    uint8_t bank;
+    uint8_t i;
 
     if (!flash_on) {
         /* Turned off mid-flash: restore the base palettes at once. */
-        for (bank = 0u; bank < 3u; bank++)
-            spark_palette_load((uint8_t)(bank * 16u), gfx_palette(bank), 16u);
+        for (i = 0u; i < (uint8_t)sizeof flash_banks; i++)
+            spark_palette_load((uint8_t)(flash_banks[i] * 16u), gfx_palette(flash_banks[i]), 16u);
         flash_seq = NULL;
         flash_active = false;
         return;
@@ -70,12 +76,9 @@ void flash_frame(void) __banked
     if (!flash_seq) { flash_active = false; return; }
     k = *flash_seq++;
     if (k == 0xFFu) k = 0; /* done: back to the base */
-    /* Banks 0-2 are the game/text palettes. Bank 3 is only the opaque
-       menu-background black, an implementation detail of the Spark port;
-       brightening it would flash the menu window itself. */
-    for (bank = 0u; bank < 3u; bank++) {
-        bright(gfx_palette(bank), k);
-        spark_palette_load((uint8_t)(bank * 16u), flash_buf, 16u);
+    for (i = 0u; i < (uint8_t)sizeof flash_banks; i++) {
+        bright(gfx_palette(flash_banks[i]), k);
+        spark_palette_load((uint8_t)(flash_banks[i] * 16u), flash_buf, 16u);
     }
     if (*(flash_seq - 1) == 0xFFu) { flash_seq = NULL; flash_active = false; }
 }

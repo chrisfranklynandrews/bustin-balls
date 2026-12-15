@@ -145,9 +145,10 @@ function goldenCheck() {
     }
 }
 
-// SMS CRAM colour byte (00BBGGRR, 2 bits a channel) to RGB565, matching
-// SPK_RGB in src/spark/src/c/gfx.c: bit replication, so 3 reaches full
-// scale - 5 bits for red/blue, 6 for green.
+// SMS CRAM colour byte (00BBGGRR, 2 bits a channel) to RGB565 by bit
+// replication, so 3 reaches full scale - 5 bits for red/blue, 6 for green.
+// The title keeps the SMS palette expansion; the game's own palettes are
+// hand-picked RGB565 in src/spark/src/c/gfx.c.
 function smsToRgb565(sms) {
     const expand5 = (v) => (v << 3) | (v << 1) | (v >> 1);
     const expand6 = (v) => (v << 4) | (v << 2) | v;
@@ -228,6 +229,11 @@ for (let i = 0; i < mapSms.length; i++) {
     if (tile !== 0 && (tile < TILE_BASE || tile >= TILE_BASE + tileCount))
         fail("map entry " + i + ": tile " + tile + " is outside 0 or " +
              TILE_BASE + ".." + (TILE_BASE + tileCount - 1));
+    // One Spark palette bank serves the whole title, so the SMS image must
+    // not mix its two palettes (bit 11 selects palette 1). A blank entry
+    // (tile 0) draws nothing and may leave the bit clear.
+    if (tile !== 0 && !(e & 0x0800))
+        fail("map entry " + i + ": SMS palette 0 (bit 11 clear) but the title uses one palette");
     const flips = (e & 0x0200 ? 0x10 : 0) | (e & 0x0400 ? 0x20 : 0);
     const attr = (PAL_BANK & 0x0F) | flips | ((tile >> 1) & 0x80);
     map[i * 2] = tile & 0xFF;

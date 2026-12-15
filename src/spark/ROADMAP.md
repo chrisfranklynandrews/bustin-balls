@@ -17,33 +17,32 @@ into `docs/phases.md` when scheduled.
 - 3 tile layers (512 tiles each), 96 sprites (32/line, 8×8 to 32×32,
   4 compositing bands), 16 palette banks × 16 RGB565 colours, a
   512-entry per-line gradient behind everything, per-layer scroll.
-- Currently used: main + foreground layers, palette banks 0–4 and 15,
+- Currently used: main + foreground layers, palette banks 0–5 and 15,
   8×8 sprites in band 0, solid-black gradient, boot font.
 - Audio: 3 square + 1 noise channel with hardware ADSR, 4 PCM
   channels, 256 KB audio RAM, stereo (3-way pan), and a software
   music player (8 tracks) already linked for sound effects.
 - Cartridge: up to 32 banks (512 KB); the game uses 5. Fixed bank
-  `_CODE` is 16,213 of 16,384 bytes — new per-frame code needs a
-  bank or headroom measured in `build/linked/game.map`.
+  `_CODE` is 16,334 of 16,384 bytes (50 spare) — new per-frame code
+  needs a bank or headroom measured in `build/linked/game.map`.
 - No raster interrupts, no alpha blending, no rotation/scaling:
   scanline effects are impossible; the substitutes are layers,
   the gradient and the row/column offset tables (8 px granularity).
 
 ## Tier 1 — quick wins (hours, high visibility)
 
-### 1. Real colours from the free palette banks
+### 1. Real colours from the free palette banks ✅ done
 
-Tile indices and palette indices are still the SMS ones
-(`src/spark/src/c/gfx.h`), and the palettes are the SMS 64-colour
-set expanded to RGB565 by bit replication (`gfx.c` `SPK_RGB`).
-Palette banks 5–14 are free. Define richer RGB565 palettes there —
-true shades for bricks, distinct cash/poison/diamond treatments,
-per-element banks instead of SMS's two-palette sharing — without
-touching a single tile. The SDK's canonical palette ramps (banks
-12–14 in `spark-canonical-palette-v2.json`) are a starting point.
-The prestige flash (`flash.c`) brightens banks 0–2 in SMS k=0..3
-steps; new banks need to join that loop or be excluded deliberately.
-Verify by frame capture: the headless check cannot see pixels.
+Tile indices and palette colour indices stay the SMS ones
+(`src/spark/src/c/gfx.h`), but the palettes in `gfx.c` are now
+hand-picked RGB565 (`SPK_RGB565`): true bevel shades for the
+red/blue/steel brick families, distinct cash/poison/diamond
+treatments, and ball rims with vivid type cores. Per-element banks:
+0 bricks, 1 ball sprites, 2 dim text, 3 menu background, 4 title,
+5 HUD/menu icons (split from the sprites), 15 normal text (loaded
+explicitly). The prestige flash brightens 0–2 and 5. No tile data
+changed. Verified by frame capture: the headless check cannot see
+pixels. Banks 6–14 are still free for later art passes.
 
 ### 2. Gradient backdrop instead of solid black
 

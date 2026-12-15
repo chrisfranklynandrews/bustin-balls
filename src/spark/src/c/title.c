@@ -55,6 +55,9 @@
 /* About two seconds in total with the boot checks' ~26 frames of compute
    behind the title; the bar has one cell filled every 4-5 frames. */
 #define TITLE_HOLD_FRAMES 90u
+/* title_hold counts frames and bar cells in uint8_t. */
+_Static_assert(TITLE_HOLD_FRAMES <= 255u, "the hold loop counter is uint8_t");
+_Static_assert(BAR_W <= 255u, "the bar fill accumulator is uint8_t");
 
 /* Composed in low RAM and DMA'd: one tilemap row of bricks, fresh (state
    3), every fourth brick cash (outline 2), as SMS's loading_bricks(). */

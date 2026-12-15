@@ -29,16 +29,18 @@
 #define TILE_BLANK        0u
 
 /* Palettes (banks) and the tile byte counts must match tile_data_packed.c.
- * Bank 0 = SMS background palette (bricks), bank 1 = SMS sprite palette
- * (balls and panel icons), bank 2 = dim text (ink grey), bank 3 = menu
- * background solid (ink black), bank 4 = the loading-screen title image
- * (title_data_packed.c, loaded by title.c). Normal text uses the boot
- * font's bank 15. */
+ * Bank 0 = bricks, bank 1 = ball sprites, bank 2 = dim text (ink grey),
+ * bank 3 = menu background solid (ink black), bank 4 = the loading-screen
+ * title image (title_data_packed.c, loaded by title.c), bank 5 = HUD and
+ * menu ball-type icons (split from the sprites so they can be brighter).
+ * Normal text uses bank 15 (SPARK_TEXT_BANK), loaded explicitly by
+ * gfx_init. */
 #define GFX_PAL_BANK_FIELD  0u
 #define GFX_PAL_BANK_SPRITE 1u
 #define GFX_PAL_BANK_DIM    2u
 #define GFX_PAL_BANK_BG     3u
 #define GFX_PAL_BANK_TITLE  4u
+#define GFX_PAL_BANK_ICON   5u
 #define BB_BRICK_TILES_BYTES  4768u /* tiles 96..244 */
 #define BB_SPRITE_TILES_BYTES 384u  /* sprite tiles 0..11: balls, then icons */
 #define BB_BALL_SPRITE_BYTES  128u  /* the 4 ball tiles (icons: step 3, layer upload) */
@@ -50,7 +52,7 @@
  * tilemap fill is one DMA transfer (tile byte == attribute byte). */
 #define TILE_SOLID_SPRK       3u
 
-/* The base colours of a palette bank (0..3), for the prestige flash. */
+/* The base colours of a palette bank (0..3, 5), for the prestige flash. */
 const uint16_t *gfx_palette(uint8_t bank);
 
 /* Upload palettes, gradient backdrop, tiles and sprites; clear the field
@@ -81,7 +83,7 @@ void gfx_prepare_balls(const World *w);
  * spark_wait_vblank(), alongside gfx_draw_dirty(). */
 void gfx_draw_balls(void);
 
-/* Ask for a full field redraw sweep (the next gfx_draw_dirty starts it). */
+/* Ask for a full field redraw sweep (the next gfx_prepare_dirty starts it). */
 void gfx_request_redraw(World *w);
 
 /* True and cleared when a live brick was painted (hit flash) since the

@@ -8,7 +8,7 @@ All bugs below are wrong code generated from valid C.
 | 2 | Wrong register in `(256u + t) * 32` | ❌ miscompiled | ✅ fixed |
 | 3 | `--nmos-z80`: parameter used inside `__critical` read from an unloaded register | (not tested) | ❌ **miscompiled** (report upstream) |
 | 4 | A struct field in an argument expression replaced by a constant (`draw_balls`) | (not tested) | ❌ **miscompiled**, no small repro yet |
-| 5 | String pointer in IY clobbered by addressing a pointer variable (`prow_text`) | ❌ miscompiled | ❌ **miscompiled**, cut-down repro compiles correctly |
+| 5 | String pointer in IY clobbered by addressing a pointer variable (`prow_text`) | (not tested) | ❌ **miscompiled**, cut-down repro compiles correctly |
 
 The project now uses **4.6.0**. All workarounds stay in place.
 
