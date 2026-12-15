@@ -194,8 +194,10 @@ at `MAX_BALLS=32`.
 
 ## Next steps
 
-None for Spark v1: steps 1-6 are built and verified. The remaining
-roadmap item is the Amiga 1200 phase (`docs/phases.md`).
+None for Spark v1: steps 1-6 are built and verified. Post-v1 Spark
+improvements (using more of the platform: palettes, gradient, music,
+PCM, layers, buttons) are catalogued in `ROADMAP.md`. The remaining
+roadmap item in `docs/phases.md` is the Amiga 1200 phase.
 
 Step 6 summary (for the record):
 
