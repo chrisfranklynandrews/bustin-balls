@@ -134,8 +134,10 @@ static bool simulate(void)
          * field_collect_kills() resets them, so sum the live counters. */
         if (w.field.alive != alive) {
             sound_play(SFX_BREAK);
-            if (w.field.diamonds != dia) sound_play(SFX_DIAMOND);
-            else if ((uint16_t)(w.field.cash_kills[0] +
+            if (w.field.diamonds != dia) {
+                sound_play(SFX_DIAMOND);
+                gfx_shake(GFX_SHAKE_DIAMOND);
+            } else if ((uint16_t)(w.field.cash_kills[0] +
                                 w.field.cash_kills[1] +
                                 w.field.cash_kills[2]) != cash)
                 sound_play(SFX_CASH);
@@ -153,6 +155,7 @@ static bool simulate(void)
     }
     if (w.field.alive == 0u) {
         econ_next_stage(&run, &w);
+        gfx_shake(GFX_SHAKE_STAGE);
         s_stage_cleared = true;
     }
     return ticked;
@@ -237,6 +240,7 @@ void main(void)
 
         spark_wait_vblank();
         if (flash_active) flash_frame();
+        gfx_draw_shake();
         /* VBlank part, port-write work first, then DMA (step 6): the
            flash's palette writes are lost if VBlank ends early, while
            the DMA after them (panel/menu/field rows, sprites) just
@@ -294,6 +298,7 @@ void main(void)
         }
         /* Prepare the next frame's drawing in RAM (CPU part): field tilemap
            rows and the shadow sprite table; VBlank only DMAs them. */
+        gfx_step_shake(menu_is_open() || !flash_on);
         if (!menu_is_open()) {
             gfx_prepare_dirty(&w);
             gfx_prepare_balls(&w);

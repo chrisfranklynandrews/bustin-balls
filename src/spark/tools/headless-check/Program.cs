@@ -145,6 +145,34 @@ bool LatestWriteOk()
            W("_g_bb_saveio_payload_length") == PayloadSize;
 }
 
+(FlourishTileLayerState Main, FlourishTileLayerState Foreground) ShakeLayers()
+{
+    return (runner.Scene.GetTileLayerState(FlourishTileLayerId.Layer1Main),
+            runner.Scene.GetTileLayerState(FlourishTileLayerId.Layer0Foreground));
+}
+
+bool PollShakeStarted()
+{
+    for (var attempt = 0; attempt < 4; attempt++)
+    {
+        var layers = ShakeLayers();
+        if (layers.Main.ScrollX != 0 || layers.Main.ScrollY != 0) return true;
+        if (attempt + 1 < 4) Step();
+    }
+    return false;
+}
+
+bool PollShakeCentered()
+{
+    for (var attempt = 0; attempt < 20; attempt++)
+    {
+        var layers = ShakeLayers();
+        if (layers.Main.ScrollX == 0 && layers.Main.ScrollY == 0) return true;
+        if (attempt + 1 < 20) Step();
+    }
+    return false;
+}
+
 Until(() => B("_g_bb_done") == 1);
 Expect("boot checks done", B("_g_bb_done") == 1, $"g_bb_done={B("_g_bb_done")} at frame {frames}");
 Expect("RNG golden 1", W("_g_bb_check_rng_1") == 0x3930, $"0x{W("_g_bb_check_rng_1"):X4} (want 0x3930)");
@@ -167,9 +195,25 @@ Expect("first menu close writes a save", B("_g_bb_saveio_write_count") >= 1 && S
 
 var writesAfterBootMenuClose = B("_g_bb_saveio_write_count");
 Until(() => W("_g_bb_stage") >= 2);
+
 Expect("stage 1 clears", W("_g_bb_stage") >= 2, $"stage={W("_g_bb_stage")} at frame {frames}");
 Expect("timed autosave writes at stage clear", B("_g_bb_saveio_write_count") == writesAfterBootMenuClose + 1,
     $"writes {writesAfterBootMenuClose} -> {B("_g_bb_saveio_write_count")}");
+
+var layers = ShakeLayers();
+Expect("main layer wraps for screen shake", layers.Main.WrapX && layers.Main.WrapY,
+    $"wrapX={layers.Main.WrapX} wrapY={layers.Main.WrapY} control=0x{layers.Main.ControlByte:X2}");
+var stageShakeStarted = PollShakeStarted();
+layers = ShakeLayers();
+Expect("stage-clear shake scrolls only the main layer",
+    stageShakeStarted && layers.Main.ScrollX == 509 && layers.Main.ScrollY == 2 &&
+    layers.Foreground.ScrollX == 0 && layers.Foreground.ScrollY == 0,
+    $"started={stageShakeStarted} main=({layers.Main.ScrollX},{layers.Main.ScrollY}) foreground=({layers.Foreground.ScrollX},{layers.Foreground.ScrollY}) flash={B("_flash_on")} menu={B("_g_bb_menu_open")}");
+var stageShakeCentered = PollShakeCentered();
+layers = ShakeLayers();
+Expect("screen shake recentres the main layer", stageShakeCentered &&
+    layers.Main.ScrollX == 0 && layers.Main.ScrollY == 0,
+    $"centered={stageShakeCentered} main=({layers.Main.ScrollX},{layers.Main.ScrollY})");
 Expect("one free ball", W("_g_bb_owned_total") == 1, $"owned={W("_g_bb_owned_total")}");
 
 var ownedBefore = W("_g_bb_owned_total");
@@ -361,6 +405,30 @@ if (layoutOk)
             Expect("between-runs state survives restart", B("_g_bb_menu_between") == 1 &&
                 W("_g_bb_meta_pp") == 3 && W("_g_bb_meta_prestiges") == 1 && B("_g_bb_meta_stars") == 2,
                 $"between={B("_g_bb_menu_between")} pp={W("_g_bb_meta_pp")} prestiges={W("_g_bb_meta_prestiges")} stars={B("_g_bb_meta_stars")}");
+
+            Expect("between-runs restart boots with flashes off", B("_flash_on") == 0,
+                $"flash={B("_flash_on")} page={B("_g_bb_menu_page")} between={B("_g_bb_menu_between")}");
+            Press(SparkControllerButtons.Left);
+            Press(SparkControllerButtons.Left);
+            Expect("LEFT x2 reaches OPTIONS for flash toggle", B("_g_bb_menu_page") == 3,
+                $"page={B("_g_bb_menu_page")} (want 3)");
+            Press(SparkControllerButtons.Down);
+            Press(SparkControllerButtons.Down);
+            Press(SparkControllerButtons.A);
+            Expect("SCREEN FLASHES turns back on", B("_flash_on") == 1,
+                $"flash={B("_flash_on")} page={B("_g_bb_menu_page")}");
+            Press(SparkControllerButtons.B);
+            var postRunShakeStarted = PollShakeStarted();
+            layers = ShakeLayers();
+            Expect("post-prestige shake scrolls only the main layer",
+                postRunShakeStarted && layers.Main.ScrollX == 509 && layers.Main.ScrollY == 2 &&
+                layers.Foreground.ScrollX == 0 && layers.Foreground.ScrollY == 0,
+                $"started={postRunShakeStarted} main=({layers.Main.ScrollX},{layers.Main.ScrollY}) foreground=({layers.Foreground.ScrollX},{layers.Foreground.ScrollY}) open={B("_g_bb_menu_open")} flash={B("_flash_on")}");
+            Press(SparkControllerButtons.Start);
+            Step(2);
+            layers = ShakeLayers();
+            Expect("open menu suppresses screen shake", layers.Main.ScrollX == 0 && layers.Main.ScrollY == 0,
+                $"main=({layers.Main.ScrollX},{layers.Main.ScrollY}) open={B("_g_bb_menu_open")}");
         }
     }
 }

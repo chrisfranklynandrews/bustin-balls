@@ -116,6 +116,57 @@ uint8_t g_bb_init_phase;
 static uint8_t s_nfx;
 static uint8_t s_sweep_row;
 
+/* Screen shake: the decaying pixel offsets, indexed by the frames remaining
+ * after this frame's decrement. Scroll is the two's complement of the pixel
+ * offset modulo 512; layer wrap keeps those negative shifts visible. */
+static const int8_t s_shake_dx[12] = { -1,  0, -1, 1, -1,  1, -2,  2, -2, 2, -3,  3 };
+static const int8_t s_shake_dy[12] = {  0,  1, -1, 0,  1, -2,  2, -1, -2, 3,  2, -2 };
+_Static_assert(sizeof s_shake_dx == sizeof s_shake_dy,
+               "shake offset tables must have the same length");
+_Static_assert(GFX_SHAKE_DIAMOND <= sizeof s_shake_dx &&
+               GFX_SHAKE_STAGE <= sizeof s_shake_dx,
+               "shake lengths must fit the offset table");
+static uint8_t s_shake_rem;
+static int8_t  s_shake_x, s_shake_y;
+static bool    s_scroll_dirty;
+
+void gfx_shake(uint8_t frames)
+{
+    if (frames > (uint8_t)sizeof s_shake_dx) frames = (uint8_t)sizeof s_shake_dx;
+    if (frames > s_shake_rem) s_shake_rem = frames;
+}
+
+void gfx_step_shake(bool suppress)
+{
+    if (suppress) {
+        if (s_shake_rem != 0u || s_shake_x != 0 || s_shake_y != 0) {
+            s_shake_rem = 0u;
+            s_shake_x = 0;
+            s_shake_y = 0;
+            s_scroll_dirty = true;
+        }
+    } else if (s_shake_rem > 0u) {
+        s_shake_rem = (uint8_t)(s_shake_rem - 1u);
+        s_shake_x = s_shake_dx[s_shake_rem];
+        s_shake_y = s_shake_dy[s_shake_rem];
+        s_scroll_dirty = true;
+    } else if (s_shake_x != 0 || s_shake_y != 0) {
+        s_shake_x = 0;
+        s_shake_y = 0;
+        s_scroll_dirty = true;
+    }
+}
+
+void gfx_draw_shake(void)
+{
+    if (s_scroll_dirty) {
+        spark_layer_scroll(SPARK_MAIN_LAYER,
+                           (uint16_t)(-(int16_t)s_shake_x) & 511u,
+                           (uint16_t)(-(int16_t)s_shake_y) & 511u);
+        s_scroll_dirty = false;
+    }
+}
+
 void gfx_init(void)
 {
     g_bb_init_phase = 1u;
@@ -151,7 +202,7 @@ void gfx_init(void)
     spark_vram_copy(SPARK_VRAM_TILE(SPARK_LAYER_FOREGROUND, TILE_ICON_BASE_SPRK),
                     bb_sprite_tiles + BB_BALL_SPRITE_BYTES, BB_TILE_DATA_BANK, 256u);
     spark_vram_fill(SPARK_VRAM_TILE(SPARK_MAIN_LAYER, TILE_SOLID_SPRK), 0x11u, 32u);
-    spark_tilemap_fill(SPARK_MAIN_LAYER, 0u, 0u, 40u, 30u,
+    spark_tilemap_fill(SPARK_MAIN_LAYER, 0u, 0u, SPARK_TILEMAP_SIZE, SPARK_TILEMAP_SIZE,
                        TILE_BLANK, spark_tile_attributes(GFX_PAL_BANK_FIELD, 0u));
     /* Foreground tilemap to spaces (the boot font's blank glyph, tile 32):
      * its VRAM contents at power-on are the font patterns, but the map
@@ -163,7 +214,7 @@ void gfx_init(void)
     g_bb_init_phase = 8u;
 
     spark_layer_scroll(SPARK_MAIN_LAYER, 0u, 0u);
-    spark_layer_enable(SPARK_MAIN_LAYER, 0u);
+    spark_layer_enable(SPARK_MAIN_LAYER, LAYER_CONTROL_WRAP_X | LAYER_CONTROL_WRAP_Y);
     spark_layer_scroll(SPARK_LAYER_FOREGROUND, 0u, 0u);
     spark_layer_enable(SPARK_LAYER_FOREGROUND, 0u);
     spark_layer_disable(SPARK_LAYER_BACKGROUND);
@@ -173,6 +224,10 @@ void gfx_init(void)
      * initialiser: bb_zero_data has already wiped _DATA by now. */
     s_sweep_row = GRID_H;
     s_nfx = 0u;
+    s_shake_rem = 0u;
+    s_shake_x = 0;
+    s_shake_y = 0;
+    s_scroll_dirty = false;
 }
 
 /* The pure lookups live in gfx_tiles.h (shared with the host tests);
@@ -436,7 +491,8 @@ static uint8_t s_upload_count;
  *
  * Ball positions are cells*256 + fraction in 0..23; the pixel is field
  * origin + (pos >> 5) - 4, 28..219 across and 20..211 down on screen.
- * The hardware encodes
+ * Screen shake shifts both axes by at most 3 px, so the shaken envelope
+ * is 25..222 across and 17..214 down. The hardware encodes
  * x-160 / y-120 as nine signed bits: low byte in the entry, sign bit
  * in `extended`. Tile is gfx_ball_sprite(type), 0..3, 8x8, palette
  * bank 1, band 0.
@@ -446,6 +502,8 @@ void gfx_prepare_balls(const World *w)
     uint8_t i;
     uint8_t n = w->nballs;
     uint8_t count;
+    uint8_t ox = (uint8_t)((int8_t)(GFX_FIELD_X * 8u - 4u) + s_shake_x);
+    uint8_t oy = (uint8_t)((int8_t)(GFX_FIELD_Y * 8u - 4u) + s_shake_y);
 
     if (n > SPARK_SPRITE_COUNT) n = SPARK_SPRITE_COUNT;
     count = (n > s_uploaded) ? n : s_uploaded; /* s_uploaded: last frame's true count */
@@ -460,8 +518,8 @@ void gfx_prepare_balls(const World *w)
          * cast here could only mean that invariant broke. */
         uint16_t ux = (uint16_t)b->x;
         uint16_t uy = (uint16_t)b->y;
-        uint8_t px = (uint8_t)((GFX_FIELD_X * 8u - 4u) + (ux >> 5));
-        uint8_t py = (uint8_t)((GFX_FIELD_Y * 8u - 4u) + (uy >> 5));
+        uint8_t px = (uint8_t)(ox + (ux >> 5));
+        uint8_t py = (uint8_t)(oy + (uy >> 5));
         spark_sprite_t *s = &s_sprites[i];
 
         s->y_low = (uint8_t)(py - 120u);

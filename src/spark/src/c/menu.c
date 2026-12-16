@@ -527,6 +527,7 @@ void menu_close(void) __banked
     if (between) {
         between = false;
         meta_start_run(&meta, &run, &w);    /* with everything just bought */
+        gfx_shake(GFX_SHAKE_STAGE);
     } else if (mods_dirty) {
         meta_reapply(&meta, &run, &w);
     }

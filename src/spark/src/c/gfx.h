@@ -55,8 +55,18 @@
 /* The base colours of a palette bank (0..3, 5), for the prestige flash. */
 const uint16_t *gfx_palette(uint8_t bank);
 
-/* Upload palettes, gradient backdrop, tiles and sprites; clear the field
- * layer and enable it. Call once at boot, after the first VBlank wait. */
+/* Shake lengths in frames. */
+#define GFX_SHAKE_DIAMOND 8u  /* diamond brick break: +-2 px decay */
+#define GFX_SHAKE_STAGE   12u /* stage clear / prestige run start: +-3 px decay */
+
+void gfx_shake(uint8_t frames);
+void gfx_step_shake(bool suppress);
+void gfx_draw_shake(void);
+
+/* Upload palettes, gradient backdrop, tiles and sprites; clear the full
+ * 64x64 field-layer tilemap and enable it with X/Y wrap. Screen shake
+ * relies on that wrap for negative offsets near 509..511. Call once at
+ * boot, after the first VBlank wait. */
 void gfx_init(void);
 
 /* Background tile for cell (cx, cy) of a live brick (port of src/sms/gfx.c). */
