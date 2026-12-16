@@ -27,8 +27,19 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using Spark.Core;
 
+/* Payload offsets, derived from save_pack's put_* order in
+ * src/core/save.c (BN_BYTES=6, PU_COUNT=6, BALL_TYPES=4, UPG_KINDS=2):
+ *   header+seq+tunings+pp+diamonds+pu levels+stars+unlocked+prestiges+
+ *   best_stage (37) + up_price (36) + star price/mult (48) + dmg/cash
+ *   mult (12) = 133 flags; then start_stage/stage (136), cash, levels,
+ *   bought (152), run diamonds, bricks destroyed = 168 owned[4].
+ * The checksum sits in the last 2 bytes of the 768-byte slot (766),
+ * followed by the 5-byte options block = 773-byte payload. If save.c's
+ * field order changes, re-derive these (the golden-bytes test in
+ * tests/test_save.c pins the layout). */
 const int SaveFlagsOffset = 133;
 const int SaveStageOffset = 136;
+const int SaveBoughtOffset = 152;     /* 4 uint16 bought counts (this run) */
 const int SaveOwnedOffset = 168;      /* 4 uint16 owned counts, before the cached prices */
 const int SaveChecksumOffset = 766;
 const ushort PayloadSize = 768 + 5;
@@ -113,10 +124,11 @@ if (!StepUntil(r1, () => ByteAt(r1, "_g_bb_menu_open") == 1, 4000))
 Press(r1, SparkControllerButtons.B);
 var payload = ReadPayload(store1, r1.SaveIdentity);
 if (payload.Length != PayloadSize || Read16(payload, SaveStageOffset) == 0 ||
-    Read16(payload, SaveOwnedOffset) != 1 || Read8(payload, SaveFlagsOffset) != 0)
+    Read16(payload, SaveOwnedOffset) != 1 || Read16(payload, SaveBoughtOffset) != 0 ||
+    Read8(payload, SaveFlagsOffset) != 0)
 {
     Console.WriteLine($"FAIL: unexpected save template (len={payload.Length}, stage={Read16(payload, SaveStageOffset)}, " +
-                      $"owned0={Read16(payload, SaveOwnedOffset)}, flags={Read8(payload, SaveFlagsOffset)})");
+                      $"owned0={Read16(payload, SaveOwnedOffset)}, bought0={Read16(payload, SaveBoughtOffset)}, flags={Read8(payload, SaveFlagsOffset)})");
     return 1;
 }
 
@@ -232,6 +244,7 @@ void Gate(bool pass, string what)
         ok = false;
     }
 }
+Gate(ByteAt(runner, "_g_bb_done") == 1, "boot checks failed (g_bb_done != 1): CPU figures would describe a broken ROM");
 Gate(dropped == 0, $"{dropped} dropped VRAM writes");
 Gate(nballsMax == expectedPool, $"expected pool {expectedPool} real balls, saw {nballsMax} (MAX_BALLS in src/spark/Makefile is {expectedMaxBalls})");
 Gate(menuSeen == 0, $"menu was open for {menuSeen} measured frames");

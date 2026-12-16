@@ -57,7 +57,9 @@
 #define TITLE_HOLD_FRAMES 90u
 /* title_hold counts frames and bar cells in uint8_t. */
 _Static_assert(TITLE_HOLD_FRAMES <= 255u, "the hold loop counter is uint8_t");
-_Static_assert(BAR_W <= 255u, "the bar fill accumulator is uint8_t");
+/* acc stays below TITLE_HOLD_FRAMES between iterations, then adds BAR_W
+ * before the compare: that sum must fit in uint8_t without wrapping. */
+_Static_assert(TITLE_HOLD_FRAMES + BAR_W <= 256u, "the bar fill accumulator is uint8_t");
 
 /* Composed in low RAM and DMA'd: one tilemap row of bricks, fresh (state
    3), every fourth brick cash (outline 2), as SMS's loading_bricks(). */
@@ -120,6 +122,10 @@ void title_hold(void) __banked
             }
         }
     }
+
+    /* The last fill lands on the final loop frame; wait one VBlank so the
+     * completed bar is actually displayed before blanking erases it. */
+    spark_wait_vblank();
 
     /* Blank everything the loading screen drew (the game's menu/field start
        drawing on the next VBlank): the main-layer image, bar and bricks,

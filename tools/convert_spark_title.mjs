@@ -90,6 +90,12 @@ function checkBankPlacement() {
     if (!mm || Number(mm[1]) !== DATA_BANK + 2)
         fail("spk-metadata.json: bankCount must be " + (DATA_BANK + 2) +
              " to match BANK_COUNT/DATA_BANK");
+    // The packaging bank list must name every bank in order: bankCount
+    // alone would pass lint with a truncated package.
+    const banks = JSON.parse(meta).banks;
+    const wantBanks = Array.from({ length: DATA_BANK + 2 }, (_, i) => "build/linked/banks/bank" + i + ".bin");
+    if (!Array.isArray(banks) || banks.join("\n") !== wantBanks.join("\n"))
+        fail("spk-metadata.json: banks must be exactly [" + wantBanks.join(", ") + "] in order");
 }
 
 function convertTile(src, t) {
