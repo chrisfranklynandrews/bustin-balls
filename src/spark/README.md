@@ -46,13 +46,15 @@ in Spark.Sre's debugger):
 `g_bb_done` is 1 only when every boot check above passed (it stays 0 on
 any failure, so a runner gating on it cannot mistake a failed golden
 for success). The checks take about 26 frames of compute before the
-game starts (the display shows the black gradient meanwhile).
+game starts (the loading-screen title, drawn by `title_init()` before
+the checks run, is on display meanwhile).
 
 Banks (cartridge bank count is 5, so bank 4 is the fixed bank): bank 0 =
 bignum/economy/levels/field_build/seek/autoplay + the prestige flash,
 bank 1 = prestige/save + panel/menu (front-end), bank 2 =
 world_setup/level data + `tile_data_packed.c` (the brick/ball tile
-bytes) + the boot self-checks and the sound effects, bank 3 = the
+bytes) + the boot self-checks, the sound effects and the backdrop
+gradient generator (`gradient.c`), bank 3 = the
 loading-screen title (`title_data_packed.c` + `title.c`, step 6),
 bank 4 (fixed) = world/field/rng/core + this front-end's loop and text.
 Per-frame field code stays fixed-bank, as on SMS. `make lint`
@@ -78,8 +80,10 @@ Two constraints to know:
 
 The game now plays: after the boot checks, `gfx_init()` uploads the
 RGB565 palettes (bricks bank 0, ball sprites 1, dim text 2, menu
-background 3, HUD icons 5, normal text 15), a black gradient backdrop,
-the packed brick/flash/debris/diamond tiles and the ball sprites
+background 3, HUD icons 5, normal text 15), a gradient backdrop
+(`src/c/gradient.c`), the packed brick/flash/debris/diamond tiles
+and the ball sprites (full-cell 8×8 Spark art; the HUD icons keep
+the SMS 4×4 art)
 (`src/c/tile_data_packed.c`, generated from `src/sms/tile_data.c` by
 `node tools/convert_spark_tiles.mjs` — rerun it after any `tilec.c`
 change), and a new game starts at stage 1. Each frame: VBlank →

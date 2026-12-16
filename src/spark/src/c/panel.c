@@ -455,6 +455,10 @@ static bool buy_one(void)
 
 void panel_input(uint16_t pressed, uint16_t held) __banked
 {
+    /* bulk_sel indexes bulk_qty/bulk_name below, before any compose-time
+     * clamp runs (and panel_input precedes panel_update in a frame):
+     * keep it in range here; compose_bulk_row's clamp stays as a backstop. */
+    if (bulk_sel > run.mods.bulk) bulk_sel = run.mods.bulk;
     if (pressed & (BTN_UP | BTN_DOWN | BTN_LEFT | BTN_RIGHT))
         sound_play(SFX_MOVE);
     if (pressed & BTN_UP)    { sel_type = (uint8_t)((sel_type + BALL_TYPES - 1u) % BALL_TYPES); pending = 0; shop_dirty = true; }

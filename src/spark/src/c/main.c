@@ -2,7 +2,7 @@
  * main.c - Spark front-end.
  *
  * Boot: zero _DATA (crt0 does not clear RAM), bring the video hardware
- * up (hidden sprites, black gradient - never undefined video state),
+ * up (hidden sprites, gradient backdrop - never undefined video state),
  * run the step-1 self-checks (32-bit helper vectors, RNG goldens, the
  * seeded boot-sequence golden, a save pack/unpack/repack round trip on
  * the scratch state), then load the options and Spark save (or start a

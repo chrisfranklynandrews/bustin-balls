@@ -87,6 +87,7 @@ per bank, watchpoints, stepping, disassembly with C source lines).
 | `c/gfx.c/.h` | palettes, gradient backdrop, tile uploads, sweep/dirty/fx field draw, sprites | fixed |
 | `c/gfx_tiles.h` | pure tile lookups (shared with the host test) | header |
 | `c/text.c/.h` | text on the foreground boot font | fixed |
+| `c/gradient.c/.h` | backdrop gradient ramp, generated at boot in 16-line segments | bank 2 |
 | `c/flash.c/.h` | prestige palette fade (rare, so banked) | bank 0 |
 | `c/panel.c/.h` | side HUD + run shop | bank 1 |
 | `c/menu.c/.h` | pause menu (6 release pages) | bank 1 |
@@ -101,13 +102,14 @@ per bank, watchpoints, stepping, disassembly with C source lines).
 The cartridge has 5 banks (`BANK_COUNT := 5`): bank 0 =
 bignum/economy/levels/field_build/seek/autoplay + the prestige flash;
 bank 1 = prestige/save + panel/menu; bank 2 = world_setup/level data +
-tiles + boot checks + sound effects; bank 3 = the loading-screen title
+tiles + boot checks + sound effects + the boot gradient generator; bank 3 = the loading-screen title
 data and its loader; bank 4 = fixed code. `make lint`
 (`tools/check-spark-banks.sh`) ties the core pragmas to the SMS bank
 lists. Sound and the boot checks moved out of the fixed bank at step 5:
 libspark's music player alone is ~3 KB there, and the fixed bank is
-nearly full: `_CODE` is 16,334 of 16,384 bytes (50 spare) after the
-palette pass. Bank 1 is at 15,695 bytes after step 6's panel changes;
+nearly full: `_CODE` is 15,806 of 16,384 bytes (578 spare) after the
+backdrop/balls polish dropped the old zero gradient table. Bank 1 is
+at 15,695 bytes after step 6's panel changes;
 `_DATA` is 6,032 bytes at `MAX_BALLS=32`, leaving about 1.6 KB of stack
 below the 8 KB RAM top.
 
@@ -158,8 +160,8 @@ below the 8 KB RAM top.
   does not add it); put it on the header declaration.
 - **The fixed bank is nearly full.** libspark's music player is ~3 KB
   and cannot move (it is in the SDK's fixed bank), so step 5 banked the
-  boot checks, sound streams and flash. Fixed `_CODE` is 16,334 of
-  16,384 bytes (50 spare) after the palette pass. Any new per-frame code
+  boot checks, sound streams and flash. Fixed `_CODE` is 15,806 of
+  16,384 bytes (578 spare) after the backdrop/balls polish. Any new per-frame code
   needs the same treatment or headroom measured in
   `build/linked/game.map` first. `__banked` calls take their arguments on
   the stack; keep per-frame code fixed-bank.
@@ -176,7 +178,10 @@ below the 8 KB RAM top.
   The boot self-check reuses the shadow as its scratch buffer rather than
   keeping another 768-byte buffer resident.
 - **Colour 0 is transparent on tile layers**: cracks and empty cells show
-  the backdrop (black gradient), not a black tile.
+  the backdrop (the gradient ramp, `gradient.c`), not a black tile. The
+  side margins in the field's rows are the exception: the menu-background
+  fill is full-width solid black there, so they stay black until a
+  background-layer item (ROADMAP #9) covers them.
 - **Known SDCC 4.6.0 miscompiles** (`docs/sdcc-bugs/`): avoid
   `uint32_t x <<= 8` on stack variables, `__critical` parameters (and
   `__critical` generally here), struct fields in argument expressions

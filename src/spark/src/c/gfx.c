@@ -7,8 +7,8 @@
  *  - VRAM writes land only in VBlank, so the caller runs this right after
  *    spark_wait_vblank(), before the simulation (drawing is one frame
  *    behind the sim, as on SMS where the SAT copy precedes simulate()).
- *  - Colour 0 is transparent: cracks and empty cells show the black
- *    gradient backdrop, which stands in for SMS palette colour 0.
+ *  - Colour 0 is transparent: cracks and empty cells show the gradient
+ *    backdrop (gradient.c), which stands in for SMS palette colour 0.
  *  - No 8-sprites-per-line limit to rotate around (32 a line, pool is
  *    MAX_BALLS=32), so balls are not rotated through the table.
  */
@@ -22,6 +22,7 @@
 
 #include "gfx.h"
 #include "gfx_tiles.h"
+#include "gradient.h"
 
 extern const uint8_t bb_brick_tiles[BB_BRICK_TILES_BYTES];
 extern const uint8_t bb_sprite_tiles[BB_SPRITE_TILES_BYTES];
@@ -48,13 +49,20 @@ static const uint16_t s_field_pal[16] = {
 };
 
 /* Bank 1: ball sprites. 0 transparent, 1 white core (Basic), 2 ball rim,
- * 3 rim shade, 5/6/7 Poison green / Seeking yellow / Heavy magenta. */
+ * 3 rim shade, 4 mid grey, 5/6/7 Poison green / Seeking yellow / Heavy
+ * magenta (the type base colours). Entries 8-15 are the light/dark shade
+ * pair of each type in type order (Basic, Heavy, Poison, Seeking), used
+ * only by the full-cell Spark ball tiles (convert_spark_tiles.mjs); the
+ * icons in bank 5 keep the SMS 4x4 art. */
 static const uint16_t s_sprite_pal[16] = {
     SPK_RGB565(0x00, 0x00, 0x00), SPK_RGB565(0xFF, 0xFF, 0xFF),
     SPK_RGB565(0xD8, 0xDC, 0xE4), SPK_RGB565(0x5A, 0x62, 0x74),
     SPK_RGB565(0x90, 0x98, 0xA8), SPK_RGB565(0x30, 0xE0, 0x58),
     SPK_RGB565(0xFF, 0xE0, 0x48), SPK_RGB565(0xFF, 0x50, 0xC8),
-    0, 0, 0, 0, 0, 0, 0, 0,
+    SPK_RGB565(0xC9, 0xD2, 0xE0), SPK_RGB565(0x5A, 0x62, 0x74),
+    SPK_RGB565(0xFF, 0x9A, 0xD5), SPK_RGB565(0x9E, 0x20, 0x66),
+    SPK_RGB565(0x7D, 0xFF, 0xAB), SPK_RGB565(0x14, 0x6B, 0x34),
+    SPK_RGB565(0xFF, 0xF2, 0x9A), SPK_RGB565(0xC7, 0x8F, 0x00),
 };
 
 /* Bank 2: dim text. Entry 1 is the ink; every other entry is black. */
@@ -87,16 +95,15 @@ static const uint16_t s_text_pal[16] = {
 const uint16_t *gfx_palette(uint8_t bank)
 {
     switch (bank) {
+    case GFX_PAL_BANK_FIELD: return s_field_pal;
     case 1u: return s_sprite_pal;
     case 2u: return s_dim_pal;
     case 3u: return s_bg_pal;
     case GFX_PAL_BANK_ICON: return s_icon_pal;
-    default: return s_field_pal;
+    default: return s_bg_pal; /* unknown bank (incl. title bank 4): all-zero,
+                                 * so a typo fails visibly instead of aliasing bricks */
     }
 }
-
-/* Backdrop: solid black on every line (shows through colour-0 pixels). */
-static const uint16_t s_black[256] = { 0u };
 
 #define SPARK_MAIN_LAYER SPARK_LAYER_MAIN
 
@@ -121,9 +128,7 @@ void gfx_init(void)
     spark_palette_load((uint8_t)(GFX_PAL_BANK_ICON * 16u), s_icon_pal, 16u);
     spark_palette_load((uint8_t)(SPARK_TEXT_BANK * 16u), s_text_pal, 16u);
     g_bb_init_phase = 3u;
-    spark_gradient_load(0u, s_black, 240u);
-    spark_gradient_scroll(0u); /* register is undefined at power-on; only 240 of 512 entries are loaded */
-    spark_gradient_enable();
+    gradient_init(); /* backdrop ramp, generated in bank 2 (gradient.c) */
 
     /* Tile 0 (blank) is made explicit: VRAM power-on contents are unknown. */
     g_bb_init_phase = 4u;
@@ -131,10 +136,11 @@ void gfx_init(void)
     spark_vram_copy(SPARK_VRAM_TILE(SPARK_MAIN_LAYER, TILE_BRICK_BASE),
                     bb_brick_tiles, BB_TILE_DATA_BANK, BB_BRICK_TILES_BYTES);
     g_bb_init_phase = 5u;
-    /* Ball sprites only (tiles 0..3): the HUD icons in bb_sprite_tiles are
+    /* Ball sprites only (tiles 0..3, the Spark full-cell balls from the
+     * converter): the HUD icons in bb_sprite_tiles are
      * BACKGROUND tiles on SMS (src/sms/gfx.c gfx_icon_tile), and Spark
-     * layer patterns are separate from sprite patterns - step 3 uploads
-     * the icon range to the main layer when the panel lands. */
+     * layer patterns are separate from sprite patterns - the icon range
+     * is uploaded to the foreground layer below. */
     spark_vram_copy(SPARK_VRAM_SPRITE_TILE(0u),
                     bb_sprite_tiles, BB_TILE_DATA_BANK, BB_BALL_SPRITE_BYTES);
 
@@ -398,8 +404,9 @@ void gfx_draw_dirty(void)
 }
 
 /* Ball centre (units: 256 a cell, 32 a pixel) to screen pixel of its
- * sprite's top-left: field origin plus x>>5, minus 2 (the 4x4 ball sits
- * centred in its 8x8 sprite). */
+ * sprite's top-left: field origin plus x>>5, minus 4 (the full-cell 8x8
+ * ball is centred in its sprite, so its centre lands on the ball's
+ * pixel, as the SMS 4x4 art did with its -2). */
 static spark_sprite_t s_sprites[SPARK_SPRITE_COUNT];
 
 /* The pool must fit the hardware table (raised deliberately, by
@@ -428,7 +435,8 @@ static uint8_t s_upload_count;
  * part has plenty of time and VBlank only DMAs the table.
  *
  * Ball positions are cells*256 + fraction in 0..23; the pixel is field
- * origin + (pos >> 5) - 2, 0..221 on screen. The hardware encodes
+ * origin + (pos >> 5) - 4, 28..219 across and 20..211 down on screen.
+ * The hardware encodes
  * x-160 / y-120 as nine signed bits: low byte in the entry, sign bit
  * in `extended`. Tile is gfx_ball_sprite(type), 0..3, 8x8, palette
  * bank 1, band 0.
@@ -444,12 +452,16 @@ void gfx_prepare_balls(const World *w)
 
     for (i = 0u; i < n; i++) {
         const Ball *b = &w->balls[i];
-        /* Positions stay inside the field (0..23 cells), so the
-         * unsigned shift is the pixel offset within the cell grid. */
+        /* No clamp needed: the core invariant keeps ball positions
+         * inside the field (0..FIELD_W_UNITS-1) - step_ball only stores
+         * a new position when the leading edge is in range (world.c),
+         * and spawns are in-field by construction (world_setup.c). So
+         * ux>>5 is 0..191 and px/py land in the ranges above; a wrapped
+         * cast here could only mean that invariant broke. */
         uint16_t ux = (uint16_t)b->x;
         uint16_t uy = (uint16_t)b->y;
-        uint8_t px = (uint8_t)((GFX_FIELD_X * 8u - 2u) + (ux >> 5));
-        uint8_t py = (uint8_t)((GFX_FIELD_Y * 8u - 2u) + (uy >> 5));
+        uint8_t px = (uint8_t)((GFX_FIELD_X * 8u - 4u) + (ux >> 5));
+        uint8_t py = (uint8_t)((GFX_FIELD_Y * 8u - 4u) + (uy >> 5));
         spark_sprite_t *s = &s_sprites[i];
 
         s->y_low = (uint8_t)(py - 120u);
