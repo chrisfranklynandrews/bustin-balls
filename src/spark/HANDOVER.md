@@ -107,10 +107,10 @@ data and its loader; bank 4 = fixed code. `make lint`
 (`tools/check-spark-banks.sh`) ties the core pragmas to the SMS bank
 lists. Sound and the boot checks moved out of the fixed bank at step 5:
 libspark's music player alone is ~3 KB there, and the fixed bank is
-nearly full: `_CODE` is 15,806 of 16,384 bytes (578 spare) after the
-backdrop/balls polish dropped the old zero gradient table. Bank 1 is
+nearly full: `_CODE` is 16,092 of 16,384 bytes (292 spare) after the
+screen-shake pass. Bank 1 is
 at 15,695 bytes after step 6's panel changes;
-`_DATA` is 6,032 bytes at `MAX_BALLS=32`, leaving about 1.6 KB of stack
+`_DATA` is 6,036 bytes at `MAX_BALLS=32`, leaving about 1.6 KB of stack
 below the 8 KB RAM top.
 
 ## Lessons that cost time (read before editing)
@@ -160,8 +160,8 @@ below the 8 KB RAM top.
   does not add it); put it on the header declaration.
 - **The fixed bank is nearly full.** libspark's music player is ~3 KB
   and cannot move (it is in the SDK's fixed bank), so step 5 banked the
-  boot checks, sound streams and flash. Fixed `_CODE` is 15,806 of
-  16,384 bytes (578 spare) after the backdrop/balls polish. Any new per-frame code
+  boot checks, sound streams and flash. Fixed `_CODE` is 16,092 of
+  16,384 bytes (292 spare) after the screen-shake pass. Any new per-frame code
   needs the same treatment or headroom measured in
   `build/linked/game.map` first. `__banked` calls take their arguments on
   the stack; keep per-frame code fixed-bank.

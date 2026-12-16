@@ -23,8 +23,8 @@ into `docs/phases.md` when scheduled.
   channels, 256 KB audio RAM, stereo (3-way pan), and a software
   music player (8 tracks) already linked for sound effects.
 - Cartridge: up to 32 banks (512 KB); the game uses 5. Fixed bank
-  `_CODE` is 15,806 of 16,384 bytes (578 spare, after the gradient
-  pass dropped the old 512-byte zero table) — new per-frame code
+  `_CODE` is 16,092 of 16,384 bytes (292 spare, after the screen
+  shake pass) — new per-frame code
   needs a bank or headroom measured in `build/linked/game.map`.
 - No raster interrupts, no alpha blending, no rotation/scaling:
   scanline effects are impossible; the substitutes are layers,
@@ -67,18 +67,24 @@ are palette bank 1 entries 8–15; `gfx_prepare_balls` centres the
 full tile with a `-4` offset (was `-2` for the SMS 4×4). The HUD
 icons keep the SMS art in bank 5. Verified by frame capture.
 
-### 4. Screen shake the SMS could not do
+### 4. Screen shake the SMS could not do ✅ done
 
-Scroll is per-layer on Spark. Shake the MAIN layer (field) for a
-few frames on prestige and big breaks while the panel and menu
-(foreground layer) stay locked — impossible on SMS, where scroll
-was whole-screen. Implement as decaying offsets in
-`gfx_prepare_*`/the VBlank draw via `spark_layer_scroll`; keep
-amplitude in whole pixels and restore (0,0) exactly. The field
-origin math in `gfx_prepare_balls` is screen-space, so balls shake
-with the field if their entries are offset too (or not — decide
-deliberately; offsetting only the layer makes balls swim against
-bricks).
+The MAIN layer (field) now shakes while the foreground layer
+(panel + menu) stays locked at `(0, 0)` — impossible on SMS, where
+scroll was whole-screen. `gfx.c` owns a compact decaying offset
+table: diamond breaks shake for 8 frames at up to ±2 px, stage
+clears and the start of a post-prestige run for 12 frames at up to
+±3 px. `gfx_step_shake` decays the offset in the CPU section and
+`gfx_draw_shake` writes `spark_layer_scroll` in VBlank before DMA;
+`gfx_prepare_balls` adds the same offset once per frame, so balls
+stay pixel-locked to the bricks with no per-ball cost. The main
+layer enables X/Y wrap and clears its full 64×64 tilemap at boot:
+wrapped rows/columns read blank tiles rather than uninitialised
+VRAM, and scroll values near 511 cannot turn the layer transparent.
+An open menu or flashes switched off suppress the shake and restore
+`(0, 0)` exactly. The headless check asserts the wrap flags, the
+first stage-clear offset `(509, 2)` with the foreground unmoved,
+and the exact return to `(0, 0)`.
 
 ### 5. Use the spare buttons
 
@@ -205,8 +211,8 @@ hardware/emulator proves necessary.
   VBlank work must be measured with `tools/pool-bench` (ticks
   advanced is the tell: busy cycles can look fine while ticks
   are silently lost to late DMAs).
-- The fixed bank is nearly full (15,806/16,384 after the gradient
-  pass). New per-frame code goes in a bank or is measured first;
+- The fixed bank is nearly full (16,092/16,384 after the screen
+  shake pass). New per-frame code goes in a bank or is measured first;
   libspark's player cannot move.
 - No RAM initialisation: mutable file-scope state needs explicit
   defaults in `main` (`bb_zero_data` only zeroes).
