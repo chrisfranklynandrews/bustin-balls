@@ -23,9 +23,9 @@ into `docs/phases.md` when scheduled.
   channels, 256 KB audio RAM, stereo (3-way pan), and a software
   music player (8 tracks) already linked for sound effects.
 - Cartridge: up to 32 banks (512 KB); the game uses 5. Fixed bank
-  `_CODE` is 16,092 of 16,384 bytes (292 spare, after the screen
-  shake pass) — new per-frame code
-  needs a bank or headroom measured in `build/linked/game.map`.
+  `_CODE` is 16,160 of 16,384 bytes (224 spare, after the spare-button
+  pass) — new per-frame code needs a bank or headroom measured in
+  `build/linked/game.map`.
 - No raster interrupts, no alpha blending, no rotation/scaling:
   scanline effects are impossible; the substitutes are layers,
   the gradient and the row/column offset tables (8 px granularity).
@@ -81,18 +81,27 @@ stay pixel-locked to the bricks with no per-ball cost. The main
 layer enables X/Y wrap and clears its full 64×64 tilemap at boot:
 wrapped rows/columns read blank tiles rather than uninitialised
 VRAM, and scroll values near 511 cannot turn the layer transparent.
-An open menu or flashes switched off suppress the shake and restore
-`(0, 0)` exactly. The headless check asserts the wrap flags, the
-first stage-clear offset `(509, 2)` with the foreground unmoved,
-and the exact return to `(0, 0)`.
+An open menu suppresses the shake and restores `(0, 0)` exactly;
+the accessibility option that disables it is labelled FLASH & SHAKE in
+OPTIONS. The headless check follows the shake rather than assuming an
+exact frame: amplitudes stay bounded, the foreground remains fixed, the
+main layer recentres, and a composed sprite pixel verifies that the ball
+origin tracks the layer offset. On positive-x frames the field and its
+sprites can reach a few pixels under the panel's transparent foreground
+cells; that cosmetic overlap is accepted deliberately because an exact
+gutter would mean offsetting the shared main layer (which also carries
+the menu background) or moving the field a whole tile column, and Spark
+has no per-layer horizontal clip.
 
-### 5. Use the spare buttons
+### 5. Use the spare buttons ✅ done
 
-Only START, A, B and the D-pad are read (`spark_input_read(0u)` in
-`main.c`); X, Y, L, R and SELECT are free. Natural mappings:
-L/R previous/next ball type in the panel, X cycle bulk amount
-(today B does this, and only once bulk is unlocked), SELECT as a
-second menu opener. Update the HELP page text to match. The SDK's
+L/R are aliases for Up/Down ball-type selection in the panel, X cycles
+the bulk amount alongside B (once bulk buying is unlocked), and SELECT
+opens/closes the menu alongside START. Aliases for the same direction
+move once and opposing directions cancel the movement without touching a queued purchase. The HELP page and the bulk
+upgrade description name the new controls; Y remains free. The headless
+check scripts all three additions, using a crafted save with bulk buying
+unlocked and a published `g_bb_panel_bulk` diagnostic. The SDK's
 `spark_input_repeat` helper exists if the hand-rolled hold-repeat
 in `panel.c` is ever revisited.
 
@@ -211,8 +220,8 @@ hardware/emulator proves necessary.
   VBlank work must be measured with `tools/pool-bench` (ticks
   advanced is the tell: busy cycles can look fine while ticks
   are silently lost to late DMAs).
-- The fixed bank is nearly full (16,092/16,384 after the screen
-  shake pass). New per-frame code goes in a bank or is measured first;
+- The fixed bank is nearly full (16,160/16,384 after the spare-button
+  pass). New per-frame code goes in a bank or is measured first;
   libspark's player cannot move.
 - No RAM initialisation: mutable file-scope state needs explicit
   defaults in `main` (`bb_zero_data` only zeroes).
@@ -228,11 +237,8 @@ hardware/emulator proves necessary.
 
 ## Suggested sequencing
 
-1. Tier 1 as one polish pass (items 1–3 are data/art, 4–5 small
-   code), verified by frame capture + pool-bench.
-2. Music (item 6) as its own step, with PCM samples (item 7) if
+1. Music (item 6) as its own step, with PCM samples (item 7) if
    the composition wants them.
-3. Particles/background layer (8–9) opportunistically with
-   Tier 1 art.
-4. Stage-load hitch (12) only when raising the pool or adding
+2. Particles/background layer (8–9) opportunistically together.
+3. Stage-load hitch (12) only when raising the pool or adding
    levels makes it worthwhile.

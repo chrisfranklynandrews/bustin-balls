@@ -127,8 +127,9 @@ pass too (`menu_draw` handles it), and the menu window's foreground text
 is cleared a few rows a frame after closing.
 
 Controls: D-pad as on SMS, **A** = Button 1 (buy/confirm), **B** =
-Button 2 (bulk/close), **Start** = Pause (open/close menu). X/Y/L/R/
-Select are unused so far.
+Button 2 (bulk/close), **Start** or **Select** = Pause (open/close menu).
+In the panel, **L/R** also select the ball type and **X** also cycles the
+bulk amount. **Y** is unused so far.
 
 At the end of step 3, sound effects and saves were still stubs and there
 was no DEBUG menu page. Saves were added at step 4 and sound at step 5

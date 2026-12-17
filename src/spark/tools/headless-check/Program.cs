@@ -29,11 +29,14 @@ const byte SaveStatusSuccessBit = 0x01;
    Fletcher checksum, so a layout mistake fails loudly rather than passing
    by accident. */
 const int SaveMetaPpOffset = 10;
+const int SaveMetaBulkLevelOffset = 27;
 const int SaveMetaStarsOffset = 28;
 const int SaveMetaPrestigesOffset = 33;
+const int SaveMetaBulkPriceOffset = 67;
 const int SaveMetaStarMult0Offset = 79;
 const int SaveFlagsOffset = 133;
 const int SaveRunStageOffset = 136;
+const int SaveRunCashOffset = 138;
 const int SaveCachePpGainOffset = 212;
 const int SaveChecksumOffset = 766;
 const byte SaveBetweenRunsFlag = 0x01;
@@ -125,12 +128,53 @@ void Press(SparkControllerButtons btn)
     runner.SetPendingControllerButtons(0, SparkControllerButtons.None);
     Step(2);
 }
+
+/* Hold a button only until its effect is visible. Unlike the fixed-length
+   Press helper, this does not consume the rest of a short shake after the
+   press has been recognised. */
+bool TapUntil(SparkControllerButtons btn, Func<bool> condition, int maxFrames = 8)
+{
+    runner.SetPendingControllerButtons(0, btn);
+    for (var frame = 0; frame < maxFrames; frame++)
+    {
+        Step();
+        if (!condition()) continue;
+        runner.SetPendingControllerButtons(0, SparkControllerButtons.None);
+        return true;
+    }
+    runner.SetPendingControllerButtons(0, SparkControllerButtons.None);
+    return false;
+}
 void SwitchRunner(SparkExternalRunner next)
 {
     droppedEarlier += runner.Bus.DroppedVramDataWriteOutsideVBlankCount;
     runner = next;
     FillLowRamWithGarbage(runner);
     lastDropped = 0;
+}
+
+/* Open the menu with START while a shake is still meant to be active. The
+   first frame is evidence enough because the caller has just observed a
+   non-zero offset; after that, a non-zero offset must remain visible while
+   the press is waiting to be recognised. */
+(bool Opened, bool ActiveEvidence, int Frames) OpenMenuDuringShake()
+{
+    runner.SetPendingControllerButtons(0, SparkControllerButtons.Start);
+    var seenActive = false;
+    for (var frame = 1; frame <= 8; frame++)
+    {
+        Step();
+        var layers = ShakeLayers();
+        if ((layers.Main.ScrollX != 0 || layers.Main.ScrollY != 0) && B("_g_bb_menu_open") == 0)
+            seenActive = true;
+        if (B("_g_bb_menu_open") == 1)
+        {
+            runner.SetPendingControllerButtons(0, SparkControllerButtons.None);
+            return (true, frame == 1 || seenActive, frame);
+        }
+    }
+    runner.SetPendingControllerButtons(0, SparkControllerButtons.None);
+    return (false, false, 8);
 }
 
 bool SaveWriteOk()
@@ -162,15 +206,101 @@ bool PollShakeStarted()
     return false;
 }
 
-bool PollShakeCentered()
+/* Scroll is the opposite sign of the pixel shake modulo 512. The tables only
+   use +-3 px, so values below 256 are negative shakes and values near 512 are
+   positive shakes. */
+int ShakeOffsetFromScroll(ushort scroll)
 {
-    for (var attempt = 0; attempt < 20; attempt++)
+    if (scroll == 0) return 0;
+    return scroll < 256 ? -(int)scroll : 512 - (int)scroll;
+}
+
+bool TryFindBallZeroSprite(out int originX, out int originY, out string detail)
+{
+    for (var y = 0; y < SparkCapturedFrame.VisibleHeight; y++)
     {
-        var layers = ShakeLayers();
-        if (layers.Main.ScrollX == 0 && layers.Main.ScrollY == 0) return true;
-        if (attempt + 1 < 20) Step();
+        for (var x = 0; x < SparkCapturedFrame.VisibleWidth; x++)
+        {
+            if (!runner.TryComposePixel(x, y, out var pixel) ||
+                pixel.SourceKind != FlourishComposedPixelSourceKind.SpriteBand0 ||
+                pixel.SpriteSample is not { } sample ||
+                sample.SpriteIndex != 0)
+                continue;
+
+            originX = x - sample.LocalX;
+            originY = y - sample.LocalY;
+            detail = $"sample=({x},{y}) local=({sample.LocalX},{sample.LocalY}) origin=({originX},{originY})";
+            return true;
+        }
     }
+
+    originX = 0;
+    originY = 0;
+    detail = "no visible sprite-0 pixel";
     return false;
+}
+
+/* Follow one stage shake without assuming the frame on which its first write
+   lands. The ball position captured before each Step is the position the
+   sprite upload during that Step uses: VRAM drawing precedes the frame's
+   simulation, and the diagnostic updates after the simulation. */
+(bool Started, bool Centered, bool ForegroundOk, bool AmplitudesOk, bool SpriteOk, string Detail) ObserveStageShake()
+{
+    const int BaseSpriteX = 28; /* GFX_FIELD_X * 8 - 4 */
+    const int BaseSpriteY = 20; /* GFX_FIELD_Y * 8 - 4 */
+    var started = false;
+    var centered = false;
+    var foregroundOk = true;
+    var amplitudesOk = true;
+    var spriteOk = true;
+    var startFrame = -1;
+    var centerFrame = -1;
+    var firstOffset = "none";
+    var spriteDetail = "not checked";
+
+    for (var frame = 0; frame < 24; frame++)
+    {
+        var ballX = W("_g_bb_ball0_x");
+        var ballY = W("_g_bb_ball0_y");
+        Step();
+
+        var layers = ShakeLayers();
+        var shakeX = ShakeOffsetFromScroll(layers.Main.ScrollX);
+        var shakeY = ShakeOffsetFromScroll(layers.Main.ScrollY);
+        if (layers.Foreground.ScrollX != 0 || layers.Foreground.ScrollY != 0) foregroundOk = false;
+        if (Math.Abs(shakeX) > 3 || Math.Abs(shakeY) > 3) amplitudesOk = false;
+
+        if (!started)
+        {
+            if (shakeX == 0 && shakeY == 0) continue;
+            started = true;
+            startFrame = frame;
+            firstOffset = $"({shakeX},{shakeY}) scroll=({layers.Main.ScrollX},{layers.Main.ScrollY})";
+
+            if (!TryFindBallZeroSprite(out var originX, out var originY, out spriteDetail))
+            {
+                spriteOk = false;
+            }
+            else
+            {
+                var expectedX = BaseSpriteX + (ballX >> 5) + shakeX;
+                var expectedY = BaseSpriteY + (ballY >> 5) + shakeY;
+                spriteOk = originX == expectedX && originY == expectedY;
+                spriteDetail += $" expected=({expectedX},{expectedY}) ballUnits=({ballX},{ballY}) shake=({shakeX},{shakeY})";
+            }
+            continue;
+        }
+
+        if (shakeX == 0 && shakeY == 0)
+        {
+            centered = true;
+            centerFrame = frame;
+            break;
+        }
+    }
+
+    return (started, centered, foregroundOk, amplitudesOk, spriteOk,
+        $"startFrame={startFrame} centerFrame={centerFrame} first={firstOffset} sprite: {spriteDetail}");
 }
 
 Until(() => B("_g_bb_done") == 1);
@@ -188,10 +318,14 @@ Expect("save round trip", B("_g_bb_save_valid") == 1 && B("_g_bb_save_unpack_ok"
 Until(() => B("_g_bb_menu_open") == 1);
 Expect("menu opens on HELP at boot", B("_g_bb_menu_open") == 1 && B("_g_bb_menu_page") == 5,
     $"open={B("_g_bb_menu_open")} page={B("_g_bb_menu_page")} (want 1/5)");
-Press(SparkControllerButtons.B);
-Expect("B closes the menu", B("_g_bb_menu_open") == 0, $"open={B("_g_bb_menu_open")}");
+Press(SparkControllerButtons.Select);
+Expect("SELECT closes the menu", B("_g_bb_menu_open") == 0, $"open={B("_g_bb_menu_open")}");
 Expect("first menu close writes a save", B("_g_bb_saveio_write_count") >= 1 && SaveWriteOk(),
     $"writes={B("_g_bb_saveio_write_count")} status=0x{B("_g_bb_saveio_write_status"):X2} len={W("_g_bb_saveio_payload_length")}");
+Press(SparkControllerButtons.Select);
+Expect("SELECT reopens the menu", B("_g_bb_menu_open") == 1, $"open={B("_g_bb_menu_open")}");
+Press(SparkControllerButtons.B);
+Expect("B closes the menu", B("_g_bb_menu_open") == 0, $"open={B("_g_bb_menu_open")}");
 
 var writesAfterBootMenuClose = B("_g_bb_saveio_write_count");
 Until(() => W("_g_bb_stage") >= 2);
@@ -203,18 +337,17 @@ Expect("timed autosave writes at stage clear", B("_g_bb_saveio_write_count") == 
 var layers = ShakeLayers();
 Expect("main layer wraps for screen shake", layers.Main.WrapX && layers.Main.WrapY,
     $"wrapX={layers.Main.WrapX} wrapY={layers.Main.WrapY} control=0x{layers.Main.ControlByte:X2}");
-var stageShakeStarted = PollShakeStarted();
-layers = ShakeLayers();
-Expect("stage-clear shake scrolls only the main layer",
-    stageShakeStarted && layers.Main.ScrollX == 509 && layers.Main.ScrollY == 2 &&
-    layers.Foreground.ScrollX == 0 && layers.Foreground.ScrollY == 0,
-    $"started={stageShakeStarted} main=({layers.Main.ScrollX},{layers.Main.ScrollY}) foreground=({layers.Foreground.ScrollX},{layers.Foreground.ScrollY}) flash={B("_flash_on")} menu={B("_g_bb_menu_open")}");
-var stageShakeCentered = PollShakeCentered();
-layers = ShakeLayers();
-Expect("screen shake recentres the main layer", stageShakeCentered &&
-    layers.Main.ScrollX == 0 && layers.Main.ScrollY == 0,
-    $"centered={stageShakeCentered} main=({layers.Main.ScrollX},{layers.Main.ScrollY})");
+var stageShake = ObserveStageShake();
+Expect("stage-clear shake stays bounded on only the main layer",
+    stageShake.Started && stageShake.Centered && stageShake.ForegroundOk && stageShake.AmplitudesOk,
+    stageShake.Detail);
+Expect("ball sprite origin tracks the layer shake", stageShake.SpriteOk, stageShake.Detail);
 Expect("one free ball", W("_g_bb_owned_total") == 1, $"owned={W("_g_bb_owned_total")}");
+
+Press(SparkControllerButtons.R);
+Expect("R selects the next ball type", B("_g_bb_panel_type") == 1, $"type={B("_g_bb_panel_type")} (want 1)");
+Press(SparkControllerButtons.L);
+Expect("L selects the previous ball type", B("_g_bb_panel_type") == 0, $"type={B("_g_bb_panel_type")} (want 0)");
 
 var ownedBefore = W("_g_bb_owned_total");
 Press(SparkControllerButtons.A);
@@ -371,6 +504,19 @@ if (layoutOk)
         Expect("crafted stars and PP load", B("_g_bb_meta_stars") == 2 && W("_g_bb_meta_pp") == 2,
             $"stars={B("_g_bb_meta_stars")} pp={W("_g_bb_meta_pp")}");
 
+        Press(SparkControllerButtons.B);
+        Expect("crafted run menu closes", B("_g_bb_menu_open") == 0, $"open={B("_g_bb_menu_open")}");
+        Press(SparkControllerButtons.X);
+        var bulkBuyStarted = TapUntil(SparkControllerButtons.A, () => B("_g_bb_panel_pending") != 0);
+        Press(SparkControllerButtons.L | SparkControllerButtons.R);
+        Expect("opposing type chord keeps a bulk buy queued", bulkBuyStarted && B("_g_bb_panel_pending") != 0,
+            $"started={bulkBuyStarted} pending={B("_g_bb_panel_pending")} bulk={B("_g_bb_panel_bulk")}");
+        Step(8);
+        Press(SparkControllerButtons.X);
+        Press(SparkControllerButtons.Start);
+        Expect("menu reopens after the bulk chord check", B("_g_bb_menu_open") == 1,
+            $"open={B("_g_bb_menu_open")} page={B("_g_bb_menu_page")} bulk={B("_g_bb_panel_bulk")}");
+
         Press(SparkControllerButtons.Right);
         Expect("RIGHT reaches PRESTIGE", B("_g_bb_menu_page") == 0, $"page={B("_g_bb_menu_page")} (want 0)");
         Press(SparkControllerButtons.A);
@@ -415,20 +561,33 @@ if (layoutOk)
             Press(SparkControllerButtons.Down);
             Press(SparkControllerButtons.Down);
             Press(SparkControllerButtons.A);
-            Expect("SCREEN FLASHES turns back on", B("_flash_on") == 1,
+            Expect("FLASH & SHAKE turns back on", B("_flash_on") == 1,
                 $"flash={B("_flash_on")} page={B("_g_bb_menu_page")}");
-            Press(SparkControllerButtons.B);
+            var runClosed = TapUntil(SparkControllerButtons.B, () => B("_g_bb_menu_open") == 0);
             var postRunShakeStarted = PollShakeStarted();
             layers = ShakeLayers();
-            Expect("post-prestige shake scrolls only the main layer",
-                postRunShakeStarted && layers.Main.ScrollX == 509 && layers.Main.ScrollY == 2 &&
+            var preMenuShakeX = ShakeOffsetFromScroll(layers.Main.ScrollX);
+            var preMenuShakeY = ShakeOffsetFromScroll(layers.Main.ScrollY);
+            Expect("post-prestige shake starts on only the main layer",
+                runClosed && postRunShakeStarted && (preMenuShakeX != 0 || preMenuShakeY != 0) &&
                 layers.Foreground.ScrollX == 0 && layers.Foreground.ScrollY == 0,
-                $"started={postRunShakeStarted} main=({layers.Main.ScrollX},{layers.Main.ScrollY}) foreground=({layers.Foreground.ScrollX},{layers.Foreground.ScrollY}) open={B("_g_bb_menu_open")} flash={B("_flash_on")}");
-            Press(SparkControllerButtons.Start);
+                $"closed={runClosed} started={postRunShakeStarted} shake=({preMenuShakeX},{preMenuShakeY}) main=({layers.Main.ScrollX},{layers.Main.ScrollY}) foreground=({layers.Foreground.ScrollX},{layers.Foreground.ScrollY}) open={B("_g_bb_menu_open")} flash={B("_flash_on")}");
+            var suppressionOpen = OpenMenuDuringShake();
             Step(2);
             layers = ShakeLayers();
-            Expect("open menu suppresses screen shake", layers.Main.ScrollX == 0 && layers.Main.ScrollY == 0,
-                $"main=({layers.Main.ScrollX},{layers.Main.ScrollY}) open={B("_g_bb_menu_open")}");
+            Expect("open menu suppresses an active screen shake",
+                suppressionOpen.Opened && suppressionOpen.ActiveEvidence &&
+                layers.Main.ScrollX == 0 && layers.Main.ScrollY == 0 && B("_g_bb_menu_open") == 1,
+                $"opened={suppressionOpen.Opened} active={suppressionOpen.ActiveEvidence} openFrames={suppressionOpen.Frames} preMenuShake=({preMenuShakeX},{preMenuShakeY}) main=({layers.Main.ScrollX},{layers.Main.ScrollY}) open={B("_g_bb_menu_open")}");
+            var menuClosed = TapUntil(SparkControllerButtons.B, () => B("_g_bb_menu_open") == 0);
+            Expect("B closes the menu after shake suppression", menuClosed && B("_g_bb_menu_open") == 0,
+                $"closed={menuClosed} open={B("_g_bb_menu_open")}");
+            Press(SparkControllerButtons.X);
+            Expect("X cycles the bulk amount", B("_g_bb_panel_bulk") == 1,
+                $"bulk={B("_g_bb_panel_bulk")} (want 1)");
+            Press(SparkControllerButtons.B);
+            Expect("B still cycles the bulk amount", B("_g_bb_panel_bulk") == 0,
+                $"bulk={B("_g_bb_panel_bulk")} (want 0)");
         }
     }
 }
@@ -539,7 +698,10 @@ static byte[] CraftStage25Payload(byte[] source)
     Write16(payload, SaveRunStageOffset, 25);
     WriteBigNumMantissa(payload, SaveCachePpGainOffset, 1u << 16);       /* 1.0 fixed point */
     WriteBigNumMantissa(payload, SaveMetaPpOffset, 2u << 16);            /* 2 PP before prestige */
+    WriteBigNumMantissa(payload, SaveRunCashOffset, 10000u << 16);       /* bulk-buy test cash */
     payload[SaveMetaStarsOffset] = 2;                                    /* Basic stars */
+    payload[SaveMetaBulkLevelOffset] = 1;                                /* x10 bulk buying */
+    WriteBigNumMantissa(payload, SaveMetaBulkPriceOffset, 25u << 16);    /* level-1 bulk price */
     WriteBigNumMantissa(payload, SaveMetaStarMult0Offset, 147456u);      /* 1.5^2 fixed point */
     FixSaveChecksum(payload);
     return payload;

@@ -37,5 +37,7 @@ void panel_shop_dirty(void) __banked;
 /* Selection, for published state (headless checks). */
 uint8_t panel_sel_type(void) __banked;
 uint8_t panel_sel_act(void) __banked;
+uint8_t panel_bulk_sel(void) __banked;
+uint8_t panel_pending(void) __banked;
 
 #endif
