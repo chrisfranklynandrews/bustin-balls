@@ -66,7 +66,7 @@ static const char *const pu_desc[PU_COUNT][2] = {
     { "START 5 STAGES LATER", "FROM THE NEXT RUN" },
     { "+2 FREE BASIC BALLS", "FROM THE NEXT RUN" },
     { "+25 MAX BALLS A LEVEL", "UP TO 256" },
-    { "BUY X10, X20, THEN MAX", "BUTTON B IN THE PANEL" },
+    { "BUY X10, X20, THEN MAX", "B OR X IN THE PANEL" },
 };
 
 
@@ -343,7 +343,7 @@ static void row_options(uint8_t y)
         break;
     case ROW_ITEMS + OPT_FLASHES:
         rb_cursor(OPT_FLASHES);
-        rb_text(1, "SCREEN FLASHES", TEXT_NORMAL);
+        rb_text(1, "FLASH & SHAKE", TEXT_NORMAL);
         rb_right(PRICE_X, PRICE_W, flash_on ? "ON" : "OFF", TEXT_NORMAL);
         break;
     case ROW_ITEMS + OPT_RESET:
@@ -400,19 +400,19 @@ static void row_glossary(uint8_t y)
    boot and after RESET GAME, as nothing on screen says Start opens the menu.
    Drawn like the glossary: from row ROW_GLOSSARY, column 1 (22 columns). */
 static const char *const help[] = {
-    "PRESS START TO OPEN",
-    "THIS MENU AT ANY TIME:",
-    "UPGRADES, DIAMONDS,",
-    "PRESTIGE AND OPTIONS.",
+    "START/SELECT TOGGLE",
+    "THIS MENU: UPGRADES,",
+    "DIAMONDS, PRESTIGE",
+    "AND OPTIONS.",
     "",
     "THE GAME PLAYS ITSELF.",
     "BRICKS PAY CASH: SPEND",
     "IT IN THE SIDE PANEL.",
     "",
-    "UP/DOWN    BALL TYPE",
+    "UP/DOWN L/R BALL TYPE",
     "LEFT/RIGHT WHAT TO BUY",
     "BUTTON A   BUY (HOLD)",
-    "BUTTON B   BULK AMOUNT",
+    "B/X        BULK AMOUNT",
     "",
     "DIAMOND BRICKS UNLOCK",
     "NEW BALL TYPES.",

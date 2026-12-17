@@ -211,6 +211,8 @@ void panel_cancel_pending(void) __banked
 
 uint8_t panel_sel_type(void) __banked { return sel_type; }
 uint8_t panel_sel_act(void) __banked { return sel_act; }
+uint8_t panel_bulk_sel(void) __banked { return bulk_sel; }
+uint8_t panel_pending(void) __banked { return pending; }
 
 /* The selected item's price (or refund, *state PS_REFUND), or NULL with the
    reason in *state. */
@@ -455,17 +457,46 @@ static bool buy_one(void)
 
 void panel_input(uint16_t pressed, uint16_t held) __banked
 {
+    bool type_prev = (pressed & (BTN_UP | BTN_L)) != 0u;
+    bool type_next = (pressed & (BTN_DOWN | BTN_R)) != 0u;
+    bool act_prev = (pressed & BTN_LEFT) != 0u;
+    bool act_next = (pressed & BTN_RIGHT) != 0u;
+    int8_t type_step = 0;
+    int8_t act_step = 0;
+
+    /* L/R are shoulder-button aliases for Up/Down. Aliases for the same
+       direction move once; opposing directions cancel completely, so a
+       no-op chord neither cancels a bulk buy nor redraws the shop. */
+    if (type_prev && !type_next) type_step = -1;
+    else if (type_next && !type_prev) type_step = 1;
+    if (act_prev && !act_next) act_step = -1;
+    else if (act_next && !act_prev) act_step = 1;
+
     /* bulk_sel indexes bulk_qty/bulk_name below, before any compose-time
      * clamp runs (and panel_input precedes panel_update in a frame):
      * keep it in range here; compose_bulk_row's clamp stays as a backstop. */
     if (bulk_sel > run.mods.bulk) bulk_sel = run.mods.bulk;
-    if (pressed & (BTN_UP | BTN_DOWN | BTN_LEFT | BTN_RIGHT))
+    if (type_step != 0 || act_step != 0)
         sound_play(SFX_MOVE);
-    if (pressed & BTN_UP)    { sel_type = (uint8_t)((sel_type + BALL_TYPES - 1u) % BALL_TYPES); pending = 0; shop_dirty = true; }
-    if (pressed & BTN_DOWN)  { sel_type = (uint8_t)((sel_type + 1u) % BALL_TYPES); pending = 0; shop_dirty = true; }
-    if (pressed & BTN_LEFT)  { sel_act = (uint8_t)((sel_act + ACTS - 1u) % ACTS); pending = 0; shop_dirty = true; }
-    if (pressed & BTN_RIGHT) { sel_act = (uint8_t)((sel_act + 1u) % ACTS); pending = 0; shop_dirty = true; }
-    if ((pressed & BTN_B) && run.mods.bulk) {
+    if (type_step < 0) {
+        sel_type = (uint8_t)((sel_type + BALL_TYPES - 1u) % BALL_TYPES);
+        pending = 0;
+        shop_dirty = true;
+    } else if (type_step > 0) {
+        sel_type = (uint8_t)((sel_type + 1u) % BALL_TYPES);
+        pending = 0;
+        shop_dirty = true;
+    }
+    if (act_step < 0) {
+        sel_act = (uint8_t)((sel_act + ACTS - 1u) % ACTS);
+        pending = 0;
+        shop_dirty = true;
+    } else if (act_step > 0) {
+        sel_act = (uint8_t)((sel_act + 1u) % ACTS);
+        pending = 0;
+        shop_dirty = true;
+    }
+    if ((pressed & (BTN_B | BTN_X)) && run.mods.bulk) {
         bulk_sel = (uint8_t)((bulk_sel + 1u) % (run.mods.bulk + 1u));
         shop_dirty = true;
         sound_play(SFX_MOVE);

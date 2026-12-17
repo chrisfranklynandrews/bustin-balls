@@ -24,7 +24,9 @@
  * g_bb_world/econ_golden_ok == 1, save flags == 1, helper failure
  * counters == 0, g_bb_done == 1 only if all of those passed) and the
  * live game: g_bb_stage, g_bb_alive, g_bb_ticks, g_bb_nballs,
- * g_bb_owned_total, g_bb_panel_type/act, g_bb_menu_open/page/between.
+ * g_bb_owned_total, g_bb_panel_type/act/bulk/pending,
+ * g_bb_menu_open/page/between, and the first ball's position in world
+ * units for sprite shake checks.
  */
 #include <string.h>
 
@@ -74,8 +76,12 @@ uint8_t  g_bb_nballs;
 uint32_t g_bb_ticks;
 uint16_t g_bb_owned_total;
 uint16_t g_bb_cash_hi; /* whole units of run.cash, saturated (diagnostics) */
+uint16_t g_bb_ball0_x; /* first ball centre, world units (32 a pixel) */
+uint16_t g_bb_ball0_y;
 uint8_t  g_bb_panel_type;
 uint8_t  g_bb_panel_act;
+uint8_t  g_bb_panel_bulk;
+uint8_t  g_bb_panel_pending;
 uint8_t  g_bb_menu_open;
 uint8_t  g_bb_menu_page;
 uint8_t  g_bb_menu_between;
@@ -193,6 +199,8 @@ void main(void)
     g_bb_owned_total = 0u;
     g_bb_panel_type = 0u;
     g_bb_panel_act = 0u;
+    g_bb_panel_bulk = 0u;
+    g_bb_panel_pending = 0u;
     g_bb_menu_open = 0u;
     g_bb_menu_page = 0u;
     g_bb_menu_between = 0u;
@@ -263,7 +271,7 @@ void main(void)
         prev_keys = keys;
 
         menu_was_open = menu_is_open();
-        if (pressed & BTN_START) {
+        if (pressed & (BTN_START | BTN_SELECT)) {
             if (menu_is_open()) menu_close();
             else menu_open();
         } else if (menu_is_open()) {
@@ -314,11 +322,15 @@ void main(void)
         g_bb_nballs = w.nballs;
         g_bb_ticks = s_sim_ticks;
         g_bb_owned_total = game_owned_total();
+        g_bb_ball0_x = w.nballs ? (uint16_t)w.balls[0].x : 0u;
+        g_bb_ball0_y = w.nballs ? (uint16_t)w.balls[0].y : 0u;
         /* Whole cash units (the economy keeps 16 fraction bits); bn_to_u32
            saturates, so the >> 16 already fits 16 bits. */
         g_bb_cash_hi = (uint16_t)(bn_to_u32(&run.cash) >> 16);
         g_bb_panel_type = panel_sel_type();
         g_bb_panel_act = panel_sel_act();
+        g_bb_panel_bulk = panel_bulk_sel();
+        g_bb_panel_pending = panel_pending();
         g_bb_menu_open = menu_is_open() ? 1u : 0u;
         g_bb_menu_page = menu_page();
         g_bb_menu_between = menu_between_runs() ? 1u : 0u;

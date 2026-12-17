@@ -4,7 +4,7 @@ State of the Bustin' Balls → Spark port, written so another session can
 continue without the conversation. Read this, then `README.md` (build and
 layout), `docs/design.md` §8 ("Spark port") and `docs/phases.md` Phase 11.
 
-## Status (as of 2026-12-15)
+## Status (as of 2026-12-16)
 
 | Step | State |
 |---|---|
@@ -15,8 +15,12 @@ layout), `docs/design.md` §8 ("Spark port") and `docs/phases.md` Phase 11.
 | 5. Sound effects via `spark/music.h` | **done**, merged to `main` (PR #5) |
 | 6. Title and polish, real-ball pool by measurement | **done**, on `spark/step6-title` |
 
-The Spark port is feature-complete for v1 (steps 1-6). What remains is
-the later Amiga 1200 phase (see `docs/phases.md`).
+Post-v1 ROADMAP items 1-5 are also done: palettes, gradient backdrop,
+full-cell balls, screen shake and spare-button shortcuts.
+
+The Spark port is feature-complete for v1 (steps 1-6). In the committed
+phase plan, what remains is the later Amiga 1200 phase (see
+`docs/phases.md`); optional post-v1 Spark improvements are in `ROADMAP.md`.
 
 Nothing in `src/sms/` or `src/core/` was rewritten for Spark: the core is
 shared, and the Spark front-end is a new `src/spark/` beside the SMS one.
@@ -107,10 +111,10 @@ data and its loader; bank 4 = fixed code. `make lint`
 (`tools/check-spark-banks.sh`) ties the core pragmas to the SMS bank
 lists. Sound and the boot checks moved out of the fixed bank at step 5:
 libspark's music player alone is ~3 KB there, and the fixed bank is
-nearly full: `_CODE` is 16,092 of 16,384 bytes (292 spare) after the
-screen-shake pass. Bank 1 is
-at 15,695 bytes after step 6's panel changes;
-`_DATA` is 6,036 bytes at `MAX_BALLS=32`, leaving about 1.6 KB of stack
+nearly full: `_CODE` is 16,160 of 16,384 bytes (224 spare) after the
+spare-button pass. Bank 1 is
+at 15,861 bytes after the spare-button panel/menu changes;
+`_DATA` is 6,042 bytes at `MAX_BALLS=32`, leaving about 1.6 KB of stack
 below the 8 KB RAM top.
 
 ## Lessons that cost time (read before editing)
@@ -160,8 +164,8 @@ below the 8 KB RAM top.
   does not add it); put it on the header declaration.
 - **The fixed bank is nearly full.** libspark's music player is ~3 KB
   and cannot move (it is in the SDK's fixed bank), so step 5 banked the
-  boot checks, sound streams and flash. Fixed `_CODE` is 16,092 of
-  16,384 bytes (292 spare) after the screen-shake pass. Any new per-frame code
+  boot checks, sound streams and flash. Fixed `_CODE` is 16,160 of
+  16,384 bytes (224 spare) after the spare-button pass. Any new per-frame code
   needs the same treatment or headroom measured in
   `build/linked/game.map` first. `__banked` calls take their arguments on
   the stack; keep per-frame code fixed-bank.
